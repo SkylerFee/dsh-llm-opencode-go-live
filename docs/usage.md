@@ -99,7 +99,7 @@ The catalog comes from Models.dev and fetching it needs no API key; the key is r
 
 ![Clicking Refresh model list next to the model count; the transient notice reports the added, updated, and removed model counts](img/refresh.png)
 
-Expanded, the model list groups models by vendor — each group header shows the vendor and its model count, and every model carries a line with its monthly allowance for Go, Go Plus and Go Teams:
+Expanded, the model list groups models by vendor — each group header shows the vendor and its model count, models sort alphabetically by name inside a group, and every model carries a line with its monthly allowance for Go, Go Plus and Go Teams:
 
 ![The model list grouped by vendor with per-model allowances for all three tiers; free models show ∞](img/model-list.png)
 

@@ -101,7 +101,24 @@ export function transformProvider(provider: SourceProvider): TransformResult {
     })
   }
   diagnostics.push(...policyGroupDiagnostics(models))
-  return { models, diagnostics, vendors }
+  // 目录产出即按名称排序：会话选择器、Models 卡片列表与 /model 弹窗都直接用这份顺序，
+  // 在这里排一次即可，不需要各处再排。排序只作用于本路由的模型，不影响其他 provider。
+  return { models: sortByDisplayName(models), diagnostics, vendors }
+}
+
+/**
+ * 按显示名做不区分大小写的正序排列，同名时回退到模型 id 保证结果稳定。
+ *
+ * 采用「首字母顺序」而非目录原始顺序，是因为远端目录的排列对用户没有语义；
+ * `sensitivity: 'base'` 让 `Alpha`/`alpha` 视为同名，避免大小写把同名模型拆散。
+ * 同名（如两个 `Kimi K3`）再用 id 兜底，否则结果会随来源顺序抖动。
+ * @param models - 本次通过校验的模型。
+ * @returns 排序后的新数组；入参保持不变。
+ */
+function sortByDisplayName(models: readonly Model<Api>[]): Model<Api>[] {
+  return [...models].sort((left, right) =>
+    left.name.localeCompare(right.name, 'en', { sensitivity: 'base' })
+    || left.id.localeCompare(right.id, 'en', { sensitivity: 'base' }))
 }
 
 /**

@@ -93,7 +93,7 @@ Models.dev 的 `opencode-go` 目录决定模型是否属于 live 路由。已知
 
 会话页模型选择器（宿主 `conversation.input.model.label` 内联插槽）只显示**单档**：档位由插件配置 `limitPlan` 决定（`go` / `go-plus` / `go-teams`，默认 `go`），由 Models 卡片的单选控件读写。触发器宽度上限只有 360px，三档并列（约 170px）必然截断，因此这里不做三档对照——那是 Models 页模型列表的职责。插槽贡献会取代宿主内置的「名称 + 角标」渲染，所以本插件对其他供应商的模型复刻同一渲染；名称可收缩、额度和角标不收缩，窄窗口先截断名称。取不到该档额度时不追加内容，回退为纯模型名。``/model`` 斜杠命令的行走命令弹窗自己的渲染 API，不受该插槽影响。
 
-模型列表按厂商分组展示。厂商取自 models.dev 的 `canonical_model_id` 前缀（如 `moonshotai/kimi-k3`），内部代号经 `src/vendor.ts` 映射为可读名（`moonshotai` → Moonshot、`zhipuai` → Z.ai）。分组只影响展示：模型成员与顺序的权威仍是远端目录，组内保持目录顺序，分组之间按模型数降序排列，无归属的模型归入「其他」并排在最后。缺少 `canonical_model_id` 的模型照常进入目录，只是不参与分组。
+模型列表按厂商分组展示。厂商取自 models.dev 的 `canonical_model_id` 前缀（如 `moonshotai/kimi-k3`），内部代号经 `src/vendor.ts` 映射为可读名（`moonshotai` → Moonshot、`zhipuai` → Z.ai）。分组只影响展示：模型成员资格仍由远端目录决定，组内按模型显示名做不区分大小写的正序排列（同名回退到模型 id），分组之间按模型数降序排列，无归属的模型归入「其他」并排在最后。排序在 `src/transform.ts` 产出目录时一次完成，因此会话页模型选择器、Models 卡片列表与 `/model` 弹窗共用同一顺序；它只作用于 `opencode-go-live` 自己的模型，其他供应商的顺序不受影响。缺少 `canonical_model_id` 的模型照常进入目录，只是不参与分组。
 
 ## 凭据与请求
 
