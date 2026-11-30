@@ -45,37 +45,16 @@ test('使用 pi-ai 策略基线保留三类 OpenCode Go 协议', () => {
   ])
 })
 
-test('目录按显示名正序排列，且不区分大小写、同名回退到 id', () => {
-  // 远端目录的顺序对用户没有语义；会话选择器、Models 卡片与 /model 弹窗都直接用这份顺序，
-  // 因此排序必须发生在转换产出的边界上。删掉 sortByDisplayName 时此用例失败。
+test('转换阶段保留来源顺序，排序交给运行时', () => {
+  // 排序需要额度表（按额度排序），而额度在运行时才与目录汇合，因此转换阶段
+  // 不能排。这里锁住这一分工：谁把排序塞回 transform，此用例就会失败。
   const result = transformProvider({
     models: {
-      // 声明顺序刻意与期望顺序相反，并混入大小写与同名的边界。
       'zeta-model': { name: 'zeta', tool_call: true, limit: { context: 100, output: 10 } },
       'Alpha-model': { name: 'Alpha', tool_call: true, limit: { context: 100, output: 10 } },
-      'beta-model': { name: 'beta', tool_call: true, limit: { context: 100, output: 10 } },
-      // 与 'zeta-model' 同名：回退到 id 比较，保证结果稳定。
-      'zeta-model-2': { name: 'zeta', tool_call: true, limit: { context: 100, output: 10 } },
     },
   })
-  assert.deepEqual(result.models.map(model => model.id), [
-    'Alpha-model', 'beta-model', 'zeta-model', 'zeta-model-2',
-  ])
-})
-
-test('排序只作用于本路由，不改变模型成员', () => {
-  // 排序是纯展示顺序：成员资格仍由远端目录决定，不能因为排序丢模型或加模型。
-  const source = {
-    models: {
-      'm-c': { name: 'Charlie', tool_call: true, limit: { context: 100, output: 10 } },
-      'm-a': { name: 'Alpha', tool_call: true, limit: { context: 100, output: 10 } },
-      'm-b': { name: 'Bravo', tool_call: true, limit: { context: 100, output: 10 } },
-    },
-  }
-  const result = transformProvider(source)
-  assert.deepEqual(result.models.map(model => model.id), ['m-a', 'm-b', 'm-c'])
-  assert.equal(result.models.length, Object.keys(source.models).length)
-  assert.ok(result.models.every(model => model.provider === 'opencode-go-live'))
+  assert.deepEqual(result.models.map(model => model.id), ['zeta-model', 'Alpha-model'])
 })
 
 test('动态 Provider 复用 pi-ai 的请求实现', () => {

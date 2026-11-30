@@ -93,7 +93,24 @@ Allowances are a display-only enhancement, fully decoupled from model availabili
 
 The session model selector (the host's `conversation.input.model.label` inline slot) shows a **single tier** only: the plugin's `limitPlan` config chooses it (`go` / `go-plus` / `go-teams`, default `go`) and the Models card's radio-style select reads and writes it. The trigger is capped at 360px, so three tiers side by side (about 170px) are guaranteed to truncate; comparing tiers stays the job of the Models page list. A slot contribution replaces the host's built-in name-plus-badge rendering, so this plugin reproduces that rendering for every other provider's models; the name may shrink while the allowance and badge do not, so a narrow composer ellipsizes the name first. When the chosen tier has no allowance nothing is appended and the label falls back to the bare model name. Rows in the `/model` slash command go through the command popup's own rendering API and are unaffected by this slot.
 
-The model list groups models by vendor. The vendor comes from the `canonical_model_id` prefix in models.dev (for example `moonshotai/kimi-k3`), with the internal code mapped to a readable name by `src/vendor.ts` (`moonshotai` → Moonshot, `zhipuai` → Z.ai). Grouping affects display only: the remote catalog remains the authority for which models exist, models sort by display name in case-insensitive ascending order inside a group (ties fall back to the model id), groups are ordered by model count, and models without a vendor fall into "Other" at the end. The ordering happens once where `src/transform.ts` produces the catalog, so the session model selector, the Models card list and the `/model` popup share it; it applies only to `opencode-go-live`'s own models and leaves every other provider's order untouched. A model without `canonical_model_id` still enters the catalog, it just does not participate in grouping.
+The model list groups models by vendor. The vendor comes from the `canonical_model_id` prefix in models.dev (for example `moonshotai/kimi-k3`), with the internal code mapped to a readable name by `src/vendor.ts` (`moonshotai` → Moonshot, `zhipuai` → Z.ai). Grouping affects display only: the remote catalog remains the authority for which models exist, order inside a group comes from the `sort` config, groups are ordered by model count, and models without a vendor fall into "Other" at the end. The ordering runs once in the `src/index.ts` refresh pipeline (allowance ordering needs the limits table, which only that path holds together with the catalog), so the session model selector, the Models card list and the `/model` popup share one snapshot order; it applies only to `opencode-go-live`'s own models and leaves every other provider's order untouched. See [Model ordering](#model-ordering). A model without `canonical_model_id` still enters the catalog, it just does not participate in grouping.
+
+## Model ordering
+
+The model list order comes from the `sort` config, one of four values:
+
+| Value | Meaning |
+| --- | --- |
+| `name-asc` (default) | Display name ascending, case-insensitive, ties fall back to the model id |
+| `name-desc` | Display name descending |
+| `quota-asc` | Current tier's allowance, low to high |
+| `quota-desc` | Current tier's allowance, high to low |
+
+`quota-*` follows whichever tier `limitPlan` currently selects: changing the tier changes the allowance order too, otherwise the numbers on screen would not be the ones being compared. A free model's `null` ranks as positive infinity (it genuinely is the highest allowance); **models with no data for that tier always sort last**, in both directions — they have no value to compare, and mixing them in would make the order look arbitrary.
+
+The ordering runs in the `src/index.ts` refresh pipeline rather than `src/transform.ts`: allowance ordering needs the limits table, and the limits are fetched separately from the catalog within one refresh, so only the runtime holds both. The snapshot order is what every surface sees, which keeps the session model selector, the Models card list and the `/model` popup consistent without extra work.
+
+Ordering applies only to `opencode-go-live`'s own models; every other provider runs through its own adapter and keeps its order. An invalid `sort` value fails config resolution, and a reader that throws falls back to `name-asc` rather than taking the whole catalog down.
 
 ## Credentials and requests
 

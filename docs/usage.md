@@ -99,11 +99,13 @@ The catalog comes from Models.dev and fetching it needs no API key; the key is r
 
 ![Clicking Refresh model list next to the model count; the transient notice reports the added, updated, and removed model counts](img/refresh.png)
 
-Expanded, the model list groups models by vendor — each group header shows the vendor and its model count, models sort alphabetically by name inside a group, and every model carries a line with its monthly allowance for Go, Go Plus and Go Teams:
+Expanded, the model list groups models by vendor — each group header shows the vendor and its model count, order inside a group follows the card's **Model list order** setting (name ascending by default), and every model carries a line with its monthly allowance for Go, Go Plus and Go Teams:
 
 ![The model list grouped by vendor with per-model allowances for all three tiers; free models show ∞](img/model-list.png)
 
 The card's **Model selector quota tier** picks which tier the session model selector shows: one of Go, Go Plus or Go Teams, **defaulting to Go**, written to the plugin's `limitPlan` config. It only affects the composer's model button and model rows; the Models page list still shows all three tiers. When the allowance for the chosen tier is unavailable the selector adds nothing and falls back to the bare model name.
+
+The card's **Model list order** setting decides how models are ordered, written to the plugin's `sort` config: `name-asc` (name ascending, the default), `name-desc` (name descending), `quota-asc` (allowance low to high), and `quota-desc` (allowance high to low). Allowance ordering follows whichever tier **Model selector quota tier** currently selects, so changing the tier changes the order too; models with no data for that tier always sort last. Ordering applies only to this plugin's models — other providers keep their own order. Switching the setting triggers one catalog refresh so the new order takes effect immediately.
 
 ## Usage overlay
 
@@ -217,6 +219,7 @@ llm-opencode-go-live:
 | `catalog.refreshRetryMaxMs` | `refreshIntervalMs` | Upper bound for that backoff, in milliseconds; defaults to the regular interval so a failure is never retried less often than the schedule. |
 | `showBalanceOverlay` | `true` | Whether the usage overlay is shown; the Models card switch reads and writes it, and the host runtime never consumes it. |
 | `limitPlan` | `go` | Which allowance tier the session model selector shows: one of `go`, `go-plus`, `go-teams`. The Models card select reads and writes it, and the host runtime never consumes it. An unknown tier fails config resolution instead of silently falling back. |
+| `sort` | `name-asc` | Model list order: `name-asc`, `name-desc`, `quota-asc`, or `quota-desc`. The Models card select reads and writes it; ordering is applied to the snapshot during a catalog refresh, so it reaches the session selector, the Models card, and the `/model` popup alike. An unknown value fails config resolution. |
 
 The catalog fields belong to plugin config; the plugin's Models card edits the API key, toggles the usage overlay, and can refresh the model catalog on demand. A refresh first tries to restore the snapshot; a failed refresh retains the most recent successful catalog. The API key is never written to the catalog snapshot.
 

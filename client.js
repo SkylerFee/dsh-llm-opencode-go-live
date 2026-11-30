@@ -16,6 +16,10 @@ window.__ModuleLoader__.load({
     const LIMIT_PLANS = ['go', 'go-plus', 'go-teams']
     /** 会话页模型选择器默认展示的档位；与 src/config.ts 的默认值保持一致。 */
     const DEFAULT_LIMIT_PLAN = 'go'
+    /** 排序方式；与 src/sort.ts 的 SORT_MODES 平行定义（client bundle 无法 import 插件源码）。 */
+    const SORT_MODES = ['name-asc', 'name-desc', 'quota-asc', 'quota-desc']
+    /** 未配置时的排序方式：名称正序。 */
+    const DEFAULT_SORT_MODE = 'name-asc'
     /** 宿主模型选择器的内联标签插槽；贡献后取代宿主内置的「名称 + 角标」渲染。 */
     const MODEL_LABEL_SLOT = 'conversation.input.model.label'
     /** 瞬态提示的驻留时长；足够读完「新增/更新/移除」三个数字，又不至于挡住界面。 */
@@ -237,6 +241,12 @@ window.__ModuleLoader__.load({
         vendorOther: '其他',
         limitPlanLabel: '模型选择器额度档位',
         limitPlanHint: '只用于会话页模型选择器；Models 页的模型列表仍并列显示三档。',
+        sortLabel: '模型列表排序',
+        sortHint: '只影响本插件的模型顺序，其他供应商不受影响。',
+        sortNameAsc: '名称正序',
+        sortNameDesc: '名称倒序',
+        sortQuotaAsc: '额度正序',
+        sortQuotaDesc: '额度倒序',
         showOverlay: '显示用量悬浮窗',
         overlayTitle: 'OpenCode Go 用量', closeOverlay: '关闭用量面板', refresh: '刷新',
         refreshing: '刷新中…',
@@ -265,6 +275,12 @@ window.__ModuleLoader__.load({
         vendorOther: 'Other',
         limitPlanLabel: 'Model selector quota tier',
         limitPlanHint: 'Applies to the session model selector only; the Models page list still shows all three tiers.',
+        sortLabel: 'Model list order',
+        sortHint: 'Applies to this plugin\'s models only; other providers keep their own order.',
+        sortNameAsc: 'Name A→Z',
+        sortNameDesc: 'Name Z→A',
+        sortQuotaAsc: 'Allowance low→high',
+        sortQuotaDesc: 'Allowance high→low',
         showOverlay: 'Show usage overlay',
         overlayTitle: 'OpenCode Go usage', closeOverlay: 'Close usage panel', refresh: 'Refresh',
         refreshing: 'Refreshing…',
@@ -831,6 +847,58 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * 把排序方式翻译成本地化标签。
+     * @param mode - 排序方式标识。
+     * @param t - 本地化函数。
+     * @returns 下拉框里显示的文字。
+     */
+    function sortLabel(mode, t) {
+      if (mode === 'name-desc') return t('sortNameDesc')
+      if (mode === 'quota-asc') return t('sortQuotaAsc')
+      if (mode === 'quota-desc') return t('sortQuotaDesc')
+      return t('sortNameAsc')
+    }
+
+    /**
+     * 读取模型列表排序方式。
+     *
+     * 排序最终在宿主侧完成（快照顺序即界面顺序），这里读它只为了把下拉框的当前值
+     * 显示正确；读不到时回退到默认值。
+     * @param ctx - 客户端上下文。
+     * @returns 当前生效的排序方式。
+     */
+    async function readSortMode(ctx) {
+      try {
+        const settings = await ctx.remote.settings.describe()
+        if (!settings.ok) return DEFAULT_SORT_MODE
+        const namespace = settings.value.namespaces.find(item => item.ns === NS)
+        const value = namespace && namespace.value ? namespace.value.sort : undefined
+        return SORT_MODES.includes(value) ? value : DEFAULT_SORT_MODE
+      } catch {
+        return DEFAULT_SORT_MODE
+      }
+    }
+
+    /**
+     * 写入模型列表排序方式。
+     *
+     * 与档位共用同一 namespace 与 revision 读取方式，两个下拉框不会把对方的写
+     * 标记为过期（settings-conflict）。
+     * @param ctx - 客户端上下文。
+     * @param next - 目标排序方式。
+     * @returns 成功时 undefined；失败时返回宿主诊断消息。
+     */
+    async function writeSortMode(ctx, next) {
+      const settings = await ctx.remote.settings.describe()
+      const namespace = settings.ok ? settings.value.namespaces.find(item => item.ns === NS) : undefined
+      const revision = namespace && typeof namespace.revision === 'number' ? namespace.revision : undefined
+      const result = await ctx.remote.settings.mutate(NS, [
+        { op: 'set', path: ['sort'], value: next },
+      ], revision)
+      return result.ok ? undefined : result.error.message
+    }
+
     /** 读取展示开关；读不到时按默认展示，避免把配置故障放大成界面消失。 */
     async function readOverlayEnabled(ctx) {
       try {
@@ -902,6 +970,7 @@ window.__ModuleLoader__.load({
         const failure = catalog.ok ? catalog.value.failures.find(item => item.id === ROUTE) : undefined
         const overlayValue = namespace && namespace.value ? namespace.value.showBalanceOverlay : undefined
         const planValue = namespace && namespace.value ? namespace.value.limitPlan : undefined
+        const sortValue = namespace && namespace.value ? namespace.value.sort : undefined
         return {
           ref,
           configured: credential?.ok ? credential.value[ref]?.configured === true : false,
@@ -909,6 +978,7 @@ window.__ModuleLoader__.load({
           models: group?.models ?? [],
           overlayEnabled: typeof overlayValue === 'boolean' ? overlayValue : true,
           limitPlan: LIMIT_PLANS.includes(planValue) ? planValue : DEFAULT_LIMIT_PLAN,
+          sortMode: SORT_MODES.includes(sortValue) ? sortValue : DEFAULT_SORT_MODE,
           error: !settings.ok ? settings.error.message
             : ref === null ? t('settingsUnavailable')
               : credential && !credential.ok ? credential.error.message
@@ -927,13 +997,14 @@ window.__ModuleLoader__.load({
         function LiveProviderCard({ t }) {
           const [view, setView] = React.useState({
             ref: null, configured: false, writable: false, models: [],
-            overlayEnabled: true, limitPlan: DEFAULT_LIMIT_PLAN, error: null,
+            overlayEnabled: true, limitPlan: DEFAULT_LIMIT_PLAN, sortMode: DEFAULT_SORT_MODE, error: null,
           })
           const [draft, setDraft] = React.useState('')
           const [editing, setEditing] = React.useState(false)
           const [saving, setSaving] = React.useState(false)
           const [savingOverlay, setSavingOverlay] = React.useState(false)
           const [savingPlan, setSavingPlan] = React.useState(false)
+          const [savingSort, setSavingSort] = React.useState(false)
           const [notice, setNotice] = React.useState('')
           const [revision, setRevision] = React.useState(0)
           /** 主动刷新进行中：按钮置灰，避免连点叠加请求（运行时本身也会合并请求）。 */
@@ -1057,6 +1128,38 @@ window.__ModuleLoader__.load({
           }
 
           /**
+           * 切换模型列表排序方式。
+           *
+           * 与档位同构：乐观更新，写失败回滚并显示宿主诊断。排序本身在宿主侧的
+           * 目录快照上完成，因此这里写成功后请求一次主动刷新，让新顺序立刻可见。
+           * @param event - 排序控件的 change 事件。
+           */
+          async function changeSortMode(event) {
+            const next = event.target.value
+            if (savingSort || !SORT_MODES.includes(next) || next === view.sortMode) return
+            const previous = view.sortMode
+            setView(current => ({ ...current, sortMode: next }))
+            setSavingSort(true)
+            setNotice('')
+            try {
+              const message = await writeSortMode(ctx, next)
+              if (message !== undefined) {
+                setView(current => ({ ...current, sortMode: previous }))
+                setNotice(message)
+                return
+              }
+              // 排序在快照产出时完成，改动要等下一轮刷新才生效，因此这里主动触发一次。
+              await requestCatalogRefresh()
+              setRevision(value => value + 1)
+            } catch (error) {
+              setView(current => ({ ...current, sortMode: previous }))
+              setNotice(String(error))
+            } finally {
+              setSavingSort(false)
+            }
+          }
+
+          /**
            * 主动刷新模型目录，并用瞬态提示回报变化。
            *
            * 刷新由宿主运行时完成（与定时刷新共用同一请求），成功后宿主会发布
@@ -1126,6 +1229,16 @@ window.__ModuleLoader__.load({
               },
               LIMIT_PLANS.map(plan => h('option', { key: plan, value: plan }, planLabel(plan, t))))),
             h('p', { style: { margin: 0, fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, t('limitPlanHint')),
+            h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, flexWrap: 'wrap' } },
+              t('sortLabel'),
+              h('select', {
+                value: view.sortMode, disabled: savingSort,
+                'aria-label': t('sortLabel'),
+                style: { ...inputStyle, minHeight: 28, width: 'auto', padding: '2px 8px' },
+                onChange: changeSortMode,
+              },
+              SORT_MODES.map(mode => h('option', { key: mode, value: mode }, sortLabel(mode, t))))),
+            h('p', { style: { margin: 0, fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, t('sortHint')),
             notice ? h('p', { role: 'status', style: { margin: 0, fontSize: 12 } }, notice) : null,
             view.error ? h('p', { role: 'alert', style: { margin: 0, fontSize: 12, color: 'var(--dsw-alias-state-error-primary)' } }, view.error) : null,
             h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },

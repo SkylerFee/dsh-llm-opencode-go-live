@@ -555,3 +555,34 @@ test('卡片上的额度档位选择写入同一 namespace 的 limitPlan 路径'
     { op: 'set', path: ['limitPlan'], value: 'go-teams' },
   ])
 })
+
+test('卡片上的排序选择写入同一 namespace 的 sort 路径，并触发一次目录刷新', async () => {
+  const mount = await mountCard({ ok: true, checkedAt: new Date().toISOString(), total: 1, added: [], updated: [], removed: [] })
+  let tree = mount.render()
+  const selects = []
+  const collect = (node) => {
+    if (Array.isArray(node)) { node.forEach(collect); return }
+    if (typeof node !== 'object' || node === null) return
+    if (node.type === 'select') selects.push(node)
+    node.children?.forEach(collect)
+  }
+  collect(tree)
+  assert.equal(selects.length, 2, '卡片应有档位与排序两个下拉框')
+  const sortSelect = selects[1]
+  assert.equal(sortSelect.props.value, 'name-asc', '未配置时排序应默认名称正序')
+  const options = sortSelect.children.flat()
+  assert.deepEqual(options.map(option => option.props.value), ['name-asc', 'name-desc', 'quota-asc', 'quota-desc'])
+
+  sortSelect.props.onChange({ target: { value: 'quota-desc' } })
+  await settle()
+  await settle()
+  const written = mount.mutations.at(-1)
+  assert.equal(written.ns, 'llm-opencode-go-live')
+  assert.deepEqual(JSON.parse(JSON.stringify(written.ops)), [{ op: 'set', path: ['sort'], value: 'quota-desc' }])
+  // 排序在宿主侧的快照上完成，写完必须主动刷新一次才能立刻看到新顺序。
+  assert.deepEqual(mount.calls.filter(call => call.url === '/api/opencode-go-live/refresh'),
+    [{ url: '/api/opencode-go-live/refresh', method: 'POST' }])
+  tree = mount.render()
+  assert.equal(mount.mutations.length, 1, '一次切换只写一次配置')
+})
+

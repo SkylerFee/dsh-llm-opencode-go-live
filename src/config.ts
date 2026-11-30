@@ -5,6 +5,8 @@ import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
 import z from '@deepseek-ai/schemastery'
 import { LIMIT_PLANS } from './limits.js'
 import type { LimitPlan } from './limits.js'
+import { DEFAULT_SORT_MODE, isSortMode, SORT_MODES } from './sort.js'
+import type { SortMode } from './sort.js'
 
 /** 会话页模型选择器默认展示的额度档位。 */
 const DEFAULT_LIMIT_PLAN: LimitPlan = 'go'
@@ -25,6 +27,11 @@ export interface Config {
    * 仅客户端消费：Host 运行时不读取该值；单选，默认 Go。
    */
   limitPlan?: Volatile<LimitPlan>
+  /**
+   * 模型列表的排序方式：名称或额度，正序或倒序。
+   * 仅客户端与目录运行时消费，不改变模型成员资格。
+   */
+  sort?: Volatile<SortMode>
 }
 
 /**
@@ -45,6 +52,8 @@ export const Config = z.object({
   showBalanceOverlay: z.boolean().default(true).volatile(),
   // 单选：会话页模型选择器同时只显示一档，避免 trigger 被三档文本挤爆。
   limitPlan: z.union(LIMIT_PLANS).default(DEFAULT_LIMIT_PLAN).volatile(),
+  // 合成单一字段：卡片只有一个下拉框，一次写入同时决定依据与方向。
+  sort: z.union(SORT_MODES).default(DEFAULT_SORT_MODE).volatile(),
 })
 
 /** 目录刷新配置。 */
@@ -88,6 +97,8 @@ export interface ResolvedConfig {
   showBalanceOverlay: boolean
   /** 会话页模型选择器展示的额度档位；客户端读取，Host 不消费。 */
   limitPlan: LimitPlan
+  /** 模型列表排序方式；目录运行时与客户端共用。 */
+  sort: SortMode
 }
 
 const DEFAULTS: ResolvedConfig['catalog'] = {
@@ -161,6 +172,11 @@ export function resolveConfig(input: unknown): ResolvedConfig {
   if (!isLimitPlan(limitPlan)) {
     throw new TypeError(`llm-opencode-go-live: limitPlan must be one of ${LIMIT_PLANS.join(', ')}`)
   }
+  const sort = input.sort === undefined ? DEFAULT_SORT_MODE : input.sort
+  // 与档位同一姿态：排序方式也是闭集，写错时明确拒绝。
+  if (!isSortMode(sort)) {
+    throw new TypeError(`llm-opencode-go-live: sort must be one of ${SORT_MODES.join(', ')}`)
+  }
   const resolved: ResolvedConfig = {
     apiKeyEnv,
     catalog: {
@@ -175,11 +191,13 @@ export function resolveConfig(input: unknown): ResolvedConfig {
     },
     showBalanceOverlay,
     limitPlan,
+    sort,
   }
   return Object.freeze({
     apiKeyEnv: resolved.apiKeyEnv,
     catalog: Object.freeze(resolved.catalog),
     showBalanceOverlay,
     limitPlan,
+    sort,
   })
 }
