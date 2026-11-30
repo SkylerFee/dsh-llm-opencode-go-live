@@ -8,7 +8,13 @@ An OpenCode Go live model catalog plugin for DeepSeek Harness. It reads the `ope
 
 ## Quick Start
 
-Node.js 22.19 or newer (the floor pi-ai declares), pnpm, and DeepSeek Harness 0.1.7-rc.1 or newer are required. The plugin's peers are `@deepseek-ai/cordis` `~4.0.4 || ~4.0.5-alpha.1` together with `@deepseek-ai/dsh-credentials`, `@deepseek-ai/dsh-llm`, `@deepseek-ai/dsh-llm-pi-ai` and `@deepseek-ai/dsh-settings` at `>=0.1.7-rc.1`. The four harness peers declare a lower bound only. The host checks them with `semver.satisfies(version, range, { includePrerelease: true })`, so prereleases compare like ordinary versions and every later build — including new patch-line prereleases — stays satisfied without another branch. The tradeoff is deliberate: no upper bound means a future `0.3.0` or `1.0.0` host is not blocked either; installs that need to stay on the 0.2 line should pin the plugin version instead. `@deepseek-ai/cordis` keeps its upper bound because a major bump there is a protocol change, not a routine upgrade. The image-input hooks it wires in ship in those versions. The host must also provide `@earendil-works/pi-ai` `^0.87.1 || ^1.0.0`: DSH resolves this peer to the host's pi-ai at runtime, including linked source installs, and the range covers both the 0.87.1 line and the 1.x builds hosts ship (1.0.2, 1.1.0). The plugin keeps pi-ai `1.1.0` as a development dependency for its own build and tests.
+**Runtime**: Node.js 22.19 or newer (the floor pi-ai declares), pnpm, and DeepSeek Harness 0.1.7-rc.1 or newer.
+
+**Peers**: `@deepseek-ai/cordis` `~4.0.4 || ~4.0.5-alpha.1` together with `@deepseek-ai/dsh-credentials`, `@deepseek-ai/dsh-llm`, `@deepseek-ai/dsh-llm-pi-ai` and `@deepseek-ai/dsh-settings` at `>=0.1.7-rc.1`. The four harness peers declare a lower bound only.
+
+The host checks them with `semver.satisfies(version, range, { includePrerelease: true })`, so prereleases compare like ordinary versions and every later build — including new patch-line prereleases — stays satisfied without another branch. The tradeoff is deliberate: no upper bound means a future `0.3.0` or `1.0.0` host is not blocked either; installs that need to stay on the 0.2 line should pin the plugin version instead. `@deepseek-ai/cordis` keeps its upper bound because a major bump there is a protocol change, not a routine upgrade. The image-input hooks it wires in ship in those versions.
+
+**pi-ai**: the host must also provide `@earendil-works/pi-ai` `^0.87.1 || ^1.0.0`. DSH resolves this peer to the host's pi-ai at runtime, including linked source installs, and the range covers both the 0.87.1 line and the 1.x builds hosts ship (1.0.2, 1.1.0). The plugin keeps pi-ai `1.1.0` as a development dependency for its own build and tests.
 
 Install from npm (recommended) into the Web profile with the installed `dsh` CLI:
 
@@ -24,7 +30,22 @@ Installing the package and enabling it from the Web client's plugin page:
 
 Restart the Web profile. Open **Settings → Models**, click **Edit** in the plugin-owned **OpenCode Go (Live)** card, enter your API key, and apply it. Choose a model under `opencode-go-live` in the model picker. DSH stores the key through its credentials service under the default reference `OPENCODE_GO_LIVE_API_KEY`, which is deliberately distinct from the `OPENCODE_GO_API_KEY` that the Models page derives for the built-in `opencode-go` route, so the two routes never share one credential record. The bundle stores a catalog snapshot at `cache/opencode-go-live.json` under the Harness home — `~/.dsh/cache/opencode-go-live.json` by default, or under `$DSH_HOME` when that variable is set. Installation does not change the default model.
 
-The card's **Show usage overlay** switch controls a bottom-right usage control (default on when unconfigured) that has three forms. The default **collapsed** form is a small ring pill whose arc length is the 5-hour used share, with text such as `Go-38%` beside it; hovering promotes it to the **brief** form (`Go` + bar + percent, plus expand, pin, refresh, and close buttons); only the expand button reaches the **full** form, which shows the OpenCode Go subscription usage percent and reset time for the rolling 5-hour, weekly, and monthly windows. The full form ignores the pointer leaving — only Collapse returns it to the brief form, and a further pointer leave returns it to collapsed. Resting the pointer on an icon button for about 0.2s shows a plugin-drawn tip describing it. All three forms are draggable while unpinned, the pin button toggles pinning (filled = pinned, hollow = unpinned, off by default), the full form resizes from its bottom-right handle (minimum 200×120, maximum 480×520, capped by the viewport) or with the arrow keys in 16px steps, and its close button turns that switch off in step. The host queries `https://opencode.ai/zen/go/v1/usage` with the same credential. That endpoint does not appear in OpenCode's public documentation and is an upstream implementation convention. The key resolves only on the host and never reaches the browser. Field reference and troubleshooting live in the [usage guide](docs/usage.md#usage-overlay).
+The card's **Show usage overlay** switch controls a bottom-right usage control (default on when unconfigured). It has three forms:
+
+| Form | Reached by | Content |
+| --- | --- | --- |
+| **Collapsed** (default) | — | small ring pill; the arc length is the 5-hour used share, text such as `Go-38%` |
+| **Brief** | hovering | `Go` + bar + percent, plus expand, pin, refresh, and close buttons |
+| **Full** | clicking Expand | the OpenCode Go subscription usage percent and reset time for the rolling 5-hour, weekly, and monthly windows |
+
+The full form ignores the pointer leaving — only Collapse returns it to the brief form, and a further pointer leave returns it to collapsed.
+
+- **Tooltips**: resting the pointer on an icon button for about 0.2s shows a plugin-drawn tip describing it.
+- **Dragging and pinning**: all three forms are draggable while unpinned; the pin button toggles pinning (filled = pinned, hollow = unpinned, off by default).
+- **Resizing**: the full form resizes from its bottom-right handle (minimum 200×120, maximum 480×520, capped by the viewport) or with the arrow keys in 16px steps.
+- **Close**: its close button turns that switch off in step.
+
+The host queries `https://opencode.ai/zen/go/v1/usage` with the same credential. That endpoint does not appear in OpenCode's public documentation and is an upstream implementation convention. The key resolves only on the host and never reaches the browser. Field reference and troubleshooting live in the [usage guide](docs/usage.md#usage-overlay).
 
 The overlay in the browser. The three forms, in order: **collapsed** (the default — ring plus `Go-2%`, no buttons), **brief** (on hover — `Go` + bar + percent, with expand, pin, refresh, and close buttons), and **full** (after clicking Expand — the three billing windows plus the updated time):
 

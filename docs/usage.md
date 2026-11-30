@@ -6,7 +6,21 @@ This guide targets a DeepSeek Harness installation whose Web profile already sta
 
 ## Prerequisites and installation
 
-You need Node.js 22.19 or newer (the floor pi-ai declares), pnpm, and a DeepSeek Harness Web profile at 0.1.7-rc.1 or newer. The plugin declares `@deepseek-ai/cordis` `~4.0.4 || ~4.0.5-alpha.1` and `@deepseek-ai/dsh-credentials`, `@deepseek-ai/dsh-llm`, `@deepseek-ai/dsh-llm-pi-ai`, `@deepseek-ai/dsh-settings` `>=0.1.7-rc.1` as peers; a lower bound only. The host checks peers with `includePrerelease: true`, so prereleases and later patch lines stay satisfied without extra branches; the tradeoff is that no upper bound also lets a future `0.3.0` or `1.0.0` through, so pin the plugin version when you need to stay on the 0.2 line. `@deepseek-ai/cordis` keeps its upper bound. The host must also provide `@earendil-works/pi-ai` `^0.87.1 || ^1.0.0`; DSH resolves this peer to the host's pi-ai at runtime, including linked source installs, and the range covers both the 0.87.1 line and the 1.x builds hosts ship (1.0.2, 1.1.0). The plugin's pi-ai `1.1.0` development dependency supplies its standalone build and tests. The DSH Web profile must start correctly.
+**Runtime**: Node.js 22.19 or newer (the floor pi-ai declares), pnpm, and a DeepSeek Harness Web profile at 0.1.7-rc.1 or newer. The DSH Web profile must start correctly.
+
+**Harness peer dependencies** (lower bound only):
+
+| Package | Range |
+| --- | --- |
+| `@deepseek-ai/cordis` | `~4.0.4 \|\| ~4.0.5-alpha.1` (keeps its upper bound) |
+| `@deepseek-ai/dsh-credentials` | `>=0.1.7-rc.1` |
+| `@deepseek-ai/dsh-llm` | `>=0.1.7-rc.1` |
+| `@deepseek-ai/dsh-llm-pi-ai` | `>=0.1.7-rc.1` |
+| `@deepseek-ai/dsh-settings` | `>=0.1.7-rc.1` |
+
+The host checks peers with `includePrerelease: true`, so prereleases and later patch lines stay satisfied without extra branches. The tradeoff is that no upper bound also lets a future `0.3.0` or `1.0.0` through, so pin the plugin version when you need to stay on the 0.2 line. `@deepseek-ai/cordis` keeps its upper bound because a major bump there is a protocol change.
+
+**pi-ai**: the host must also provide `@earendil-works/pi-ai` `^0.87.1 || ^1.0.0`. DSH resolves this peer to the host's pi-ai at runtime, including linked source installs, and the range covers both the 0.87.1 line and the 1.x builds hosts ship (1.0.2, 1.1.0). The plugin's pi-ai `1.1.0` development dependency supplies its standalone build and tests.
 
 ### Install from npm
 
@@ -24,7 +38,13 @@ When running DSH from source, use this command from the DSH repository root:
 pnpm dsh plugin --profile web add @skylerfee/dsh-llm-opencode-go-live
 ```
 
-Installation adds the package's `cordis.patch.yml` to the Web profile bundle layer, sets the default credential reference `OPENCODE_GO_LIVE_API_KEY`, and places the catalog snapshot at `cache/opencode-go-live.json` under the Harness home — `~/.dsh/cache/opencode-go-live.json` by default, or under `$DSH_HOME` when that variable is set. Installation does not change the default model. Restart the Web profile after installing or updating the bundle; when running DSH from source, the main repository must already have build artifacts.
+Installation does three things:
+
+1. adds the package's `cordis.patch.yml` to the Web profile bundle layer;
+2. sets the default credential reference `OPENCODE_GO_LIVE_API_KEY`;
+3. places the catalog snapshot at `cache/opencode-go-live.json` under the Harness home — `~/.dsh/cache/opencode-go-live.json` by default, or under `$DSH_HOME` when that variable is set.
+
+Installation does not change the default model. Restart the Web profile after installing or updating the bundle; when running DSH from source, the main repository must already have build artifacts.
 
 ### Install from source
 
@@ -103,11 +123,32 @@ Expanded, the model list groups models by vendor — each group header shows the
 
 ![The model list grouped by vendor with per-model allowances for all three tiers; free models show ∞](img/model-list.png)
 
-The card's **Model selector quota tier** picks which tier the session model selector shows: one of Go, Go Plus or Go Teams, **defaulting to Go**, written to the plugin's `limitPlan` config. It only affects the composer's model button and model rows; the Models page list still shows all three tiers. When the allowance for the chosen tier is unavailable the selector adds nothing and falls back to the bare model name.
+### The card's two settings
 
 ![The card's Model selector quota tier and Model list order selects with their explanatory lines](img/model-setting.png)
 
-The card's **Model list order** setting decides how models are ordered, written to the plugin's `sort` config: `name-asc` (name ascending, the default), `name-desc` (name descending), `quota-asc` (allowance low to high), and `quota-desc` (allowance high to low). Allowance ordering follows whichever tier **Model selector quota tier** currently selects, so changing the tier changes the order too; models with no data for that tier always sort last. Ordering applies only to this plugin's models — other providers keep their own order. Switching the setting triggers one catalog refresh so the new order takes effect immediately.
+#### Model selector quota tier (`limitPlan`)
+
+Picks which tier the session model selector shows: one of **Go** / **Go Plus** / **Go Teams**, defaulting to **Go**.
+
+- It only affects the composer's model button and model rows; the Models page list still shows all three tiers.
+- When the allowance for the chosen tier is unavailable the selector adds nothing and falls back to the bare model name.
+
+#### Model list order (`sort`)
+
+Decides how models are ordered:
+
+| Value | Meaning |
+| --- | --- |
+| `name-asc` (default) | Name ascending, case-insensitive |
+| `name-desc` | Name descending |
+| `quota-asc` | Allowance low to high |
+| `quota-desc` | Allowance high to low |
+
+- Allowance ordering follows whichever tier **Model selector quota tier** currently selects, so changing the tier changes the order too.
+- Models with no data for that tier always sort last.
+- Ordering applies only to this plugin's models — other providers keep their own order.
+- Switching the setting triggers one catalog refresh so the new order takes effect immediately.
 
 In the session model menu every model name is followed by the chosen tier's allowance (the tier is Go and the order is allowance ascending below):
 
@@ -121,7 +162,10 @@ The allowance text sits right after the model name, and a narrow composer ellips
 
 ## Usage overlay
 
-The card's **Show usage overlay** switch controls the bottom-right usage control. It writes the plugin's `showBalanceOverlay` config, whose **default is on**, so a fresh install shows the control and the choice survives a profile restart. When the host cannot report the field (for example before any config write), it counts as on as well.
+The card's **Show usage overlay** switch controls the bottom-right usage control and writes the plugin's `showBalanceOverlay` config.
+
+- **Default on**: a fresh install shows the control, and the choice survives a profile restart.
+- **Counts as on when the host cannot report the field** (for example before any config write).
 
 The control has three forms, driven by the pointer and the buttons:
 
@@ -147,7 +191,17 @@ The control has three forms, driven by the pointer and the buttons:
 
 ![The older chip expanding into the full panel](img/usage-view.gif)
 
-The ring's **value arc** carries the same meaning as the full panel: green while there is room, amber at ≥80%, and the error colour under `rate-limited`; its **track** uses a neutral grey so the full circle stays visible in both the light and the dark theme, and the bar's track uses the same grey so its unfilled part is visible in the light theme too. With no data the ring draws only its track and the text reads `Go-…`; a failed query reads `Go-⚠`.
+**Colours and degradation**:
+
+| State | Appearance |
+| --- | --- |
+| Room left | green |
+| ≥80% | amber |
+| `rate-limited` | error colour |
+| No data | only the track is drawn; text reads `Go-…` |
+| Failed query | text reads `Go-⚠` |
+
+The ring's **value arc** carries the same meaning as the full panel. Its **track** uses a neutral grey so the full circle stays visible in both the light and the dark theme, and the bar's track uses the same grey so its unfilled part is visible in the light theme too.
 
 | Action | Behavior |
 | --- | --- |
@@ -195,13 +249,30 @@ The expanded panel has a resize handle in its bottom-right corner (two diagonal 
 | Arrow keys (with the handle focused) | ←/→ change the width and ↑/↓ the height, 16px per press. |
 | Size limits | Minimum 200×120 and maximum 480×520; a smaller viewport shrinks the cap further (keeping a 24px margin), and it is never below the minimum. |
 
-The default width is 264px with content-driven height; once resized, both dimensions are fixed and any overflow scrolls inside the content area (the title row and handle stay visible). The size is stored in the browser's `localStorage`, and a hand-edited value or a smaller window converges to the legal range on mount.
+**Default size**: width 264px with content-driven height. Once resized, both dimensions are fixed and any overflow scrolls inside the content area (the title row and handle stay visible).
 
-The form is driven by the pointer and the buttons and is not persisted: a reload always starts collapsed. Position, pinning, and size are browser-local interface preferences (`localStorage` keys `opencode-go-live.overlay.pos`/`.pinned`/`.size`) and are not written to plugin config; whether the control is shown at all is decided by plugin config.
+**What persists where**:
 
-The host balance route `GET /api/opencode-go-live/balance` supplies the data: the host queries `https://opencode.ai/zen/go/v1/usage` with the credential named by `apiKeyEnv` and hands only the normalized usage to the browser, so the API key never leaves the host process. That endpoint does not appear in OpenCode's public documentation and is an upstream implementation convention; if upstream changes it, the panel reports a failed query rather than affecting model calls.
+| Item | Stored in |
+| --- | --- |
+| Position, pinning, size | browser `localStorage`, keys `opencode-go-live.overlay.pos`/`.pinned`/`.size` |
+| Whether the control is shown | plugin config `showBalanceOverlay` |
+| The current form | not persisted; a reload always starts collapsed |
 
-The panel queries once on mount, then refreshes every 5 minutes, and the refresh button queries on demand (never more than once per 10 seconds). Updating the key triggers a fresh query.
+A hand-edited size or a smaller window converges to the legal range on mount. The form itself is driven by the pointer and the buttons.
+
+### Data source
+
+The host queries `https://opencode.ai/zen/go/v1/usage` with the credential named by `apiKeyEnv` and hands only the normalized usage to the browser through `GET /api/opencode-go-live/balance` — the **API key never leaves the host process**.
+
+That endpoint does not appear in OpenCode's public documentation and is an upstream implementation convention; if upstream changes it, the panel reports a failed query rather than affecting model calls.
+
+### When it queries
+
+- once on mount;
+- then every 5 minutes;
+- on demand from the refresh button (never more than once per 10 seconds);
+- after the key is updated.
 
 ## Configuration reference
 
@@ -222,15 +293,32 @@ llm-opencode-go-live:
   sort: name-asc
 ```
 
+#### Credentials
+
 | Field | Default | Effect |
 | --- | --- | --- |
 | `apiKeyEnv` | `OPENCODE_GO_LIVE_API_KEY` | Reference resolved by the DSH credentials service on every model call; independent of the reference the built-in `opencode-go` route uses. |
+
+#### Catalog cache
+
+| Field | Default | Effect |
+| --- | --- | --- |
 | `catalog.cachePath` | `dshHomePath('cache', 'opencode-go-live.json')` | Absolute path; the bundle points it at `cache/opencode-go-live.json` under the Harness home (`~/.dsh/cache/opencode-go-live.json` by default, or under `$DSH_HOME`), which is how the catalog survives restarts. Only a hand-mounted plugin that leaves it unset keeps the catalog in memory. |
+
+#### Refresh schedule
+
+| Field | Default | Effect |
+| --- | --- | --- |
 | `catalog.refreshOnStart` | `true` | Refresh the catalog from Models.dev at startup. |
 | `catalog.refreshIntervalMs` | `600000` (10 minutes) | Interval for later refreshes in milliseconds; `0` disables scheduled refreshes. Lowering it raises the request rate against Models.dev proportionally. |
 | `catalog.refreshTimeoutMs` | `10000` | Timeout for a single catalog request in milliseconds; `0` disables the timeout. |
 | `catalog.refreshRetryMinMs` | `60000` | Wait before retrying after a failed refresh, in milliseconds; each consecutive failure doubles it. `0` retries immediately. |
 | `catalog.refreshRetryMaxMs` | `refreshIntervalMs` | Upper bound for that backoff, in milliseconds; defaults to the regular interval so a failure is never retried less often than the schedule. |
+
+#### Display
+
+| Field | Default | Effect |
+| --- | --- | --- |
 | `showBalanceOverlay` | `true` | Whether the usage overlay is shown; the Models card switch reads and writes it, and the host runtime never consumes it. |
 | `limitPlan` | `go` | Which allowance tier the session model selector shows: one of `go`, `go-plus`, `go-teams`. The Models card select reads and writes it. The host runtime reads it too: `quota-*` ordering ranks by this tier's allowance. An unknown tier fails config resolution instead of silently falling back. |
 | `sort` | `name-asc` | Model list order: `name-asc`, `name-desc`, `quota-asc`, or `quota-desc`. The Models card select reads and writes it; ordering is applied to the snapshot during a catalog refresh, so it reaches the session selector, the Models card, and the `/model` popup alike. An unknown value fails config resolution. |
