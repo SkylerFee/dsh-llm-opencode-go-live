@@ -45,6 +45,53 @@ test('余额悬浮面板字段拒绝非布尔值', () => {
   )
 })
 
+test('会话页额度档位默认 Go，且只接受三档之一', () => {
+  // 默认值同时由 schema 与 resolveConfig 提供：两者共同决定模型选择器的初始档位。
+  assert.equal(Config({}).limitPlan.get(), 'go')
+  assert.equal(Config({ limitPlan: 'go-teams' }).limitPlan.get(), 'go-teams')
+  assert.equal(resolveConfig({ apiKeyEnv: LIVE_ROUTE_REF }).limitPlan, 'go')
+  assert.equal(resolveConfig({ apiKeyEnv: LIVE_ROUTE_REF, limitPlan: 'go-plus' }).limitPlan, 'go-plus')
+})
+
+test('会话页额度档位拒绝未知档位', () => {
+  // 档位是闭集：拼错档位名时明确报错，而不是静默退回默认档让界面与预期不符。
+  assert.throws(
+    () => resolveConfig({ apiKeyEnv: LIVE_ROUTE_REF, limitPlan: 'go-max' }),
+    (error: unknown) => error instanceof TypeError
+      && error.message === 'llm-opencode-go-live: limitPlan must be one of go, go-plus, go-teams',
+  )
+})
+
+test('bundle 补丁不为额度档位重复默认值', async () => {
+  // 与展示开关同一姿态：默认值只由 schema 提供。
+  const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  assert.doesNotMatch(patch, /limitPlan/)
+})
+
+
+test('排序方式默认名称正序，且只接受四个合法值', () => {
+  // 与档位同一姿态：默认值同时由 schema 与 resolveConfig 提供。
+  assert.equal(Config({}).sort.get(), 'name-asc')
+  assert.equal(Config({ sort: 'quota-desc' }).sort.get(), 'quota-desc')
+  assert.equal(resolveConfig({ apiKeyEnv: LIVE_ROUTE_REF }).sort, 'name-asc')
+  for (const mode of ['name-asc', 'name-desc', 'quota-asc', 'quota-desc'] as const) {
+    assert.equal(resolveConfig({ apiKeyEnv: LIVE_ROUTE_REF, sort: mode }).sort, mode)
+  }
+})
+
+test('排序方式拒绝未知取值', () => {
+  assert.throws(
+    () => resolveConfig({ apiKeyEnv: LIVE_ROUTE_REF, sort: 'by-size' }),
+    (error: unknown) => error instanceof TypeError
+      && error.message === 'llm-opencode-go-live: sort must be one of name-asc, name-desc, quota-asc, quota-desc',
+  )
+})
+
+test('bundle 补丁不为排序重复默认值', async () => {
+  const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  assert.doesNotMatch(patch, /\bsort\b/)
+})
+
 test('bundle 补丁不为余额悬浮面板重复默认值', async () => {
   // 默认值由 schema 提供；写进 patch 会让用户覆盖失去单一来源。
   const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')

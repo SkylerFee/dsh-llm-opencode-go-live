@@ -9,8 +9,10 @@ import { createUsageSource } from './balance.js'
 import type { UsageEnvelope, UsageSource } from './balance.js'
 import { diffCatalogs } from './diff.js'
 import { createLimitsSource, LIMIT_PLANS } from './limits.js'
-import type { LimitTable, LimitsSource } from './limits.js'
+import type { LimitPlan, LimitTable, LimitsSource } from './limits.js'
 import { createDynamicAdapter, ROUTE_ID } from './provider.js'
+import { DEFAULT_SORT_MODE, resolveSortMode, sortModels } from './sort.js'
+import type { SortMode } from './sort.js'
 import { createModelsSource } from './source.js'
 import type { ModelsSource } from './source.js'
 import { JsonCatalogStore, MemoryCatalogStore } from './store.js'
@@ -24,6 +26,8 @@ export type { UsageEnvelope, UsageErrorCode, UsageReport, UsageSource, UsageWind
 export { diffCatalogs } from './diff.js'
 export type { CatalogDiff } from './diff.js'
 export { createLimitsSource, LIMIT_PLANS, OPENCODE_GO_LIMITS_URL, parseLimits } from './limits.js'
+export { DEFAULT_SORT_MODE, isSortMode, resolveSortMode, SORT_MODES, sortModels } from './sort.js'
+export type { SortMode } from './sort.js'
 export { OTHER_VENDOR, vendorCounts, vendorLabel, vendorOf } from './vendor.js'
 export type { LimitsSource, LimitPlan, LimitTable, ModelLimit } from './limits.js'
 export { OPEN_CODE_GO_POLICIES, policyFor } from './policy.js'
@@ -79,6 +83,16 @@ interface RuntimeOptions {
   store: CatalogStore
   logger: Pick<Context['logger'], 'info' | 'warn' | 'error'>
   onCatalogUpdated?: () => void
+  /**
+   * 读取当前排序方式。配置是 volatile 的，因此每次刷新都重新取，
+   * 而不是构造时快照一次；省略时用 `config.sort`。
+   */
+  sortMode?: () => SortMode
+  /**
+   * 读取当前展示档位。按额度排序以这一档为准，因此它同样每次刷新重新取；
+   * 省略时用 `config.limitPlan`。
+   */
+  limitPlan?: () => LimitPlan
 }
 
 /** 目录运行时，负责快照恢复和原子刷新。 */
@@ -157,6 +171,38 @@ export class OpenCodeGoLiveRuntime {
   private rescheduleIfIdle(): void {
     if (this.disposed) return
     this.scheduleNext()
+  }
+
+  /**
+   * 读取当前排序方式；读取器抛错或给出非法值时回退到默认排序。
+   *
+   * 排序配置是纯展示偏好，读它失败不该让整次目录刷新失败——那会连带丢掉模型。
+   * @returns 当前生效的排序方式。
+   */
+  private readSortMode(): SortMode {
+    try {
+      return resolveSortMode(this.options.sortMode?.() ?? this.options.config.sort)
+    } catch {
+      return DEFAULT_SORT_MODE
+    }
+  }
+
+  /**
+   * 读取当前展示档位；非法值回退到默认档。
+   *
+   * 按额度排序以这一档为准，因此与排序方式同一条降级路径。
+   * @returns 当前生效的档位。
+   */
+  private readLimitPlan(): LimitPlan {
+    const fallback = this.options.config.limitPlan
+    try {
+      const value = this.options.limitPlan?.() ?? fallback
+      return typeof value === 'string' && (LIMIT_PLANS as readonly string[]).includes(value)
+        ? value as LimitPlan
+        : fallback
+    } catch {
+      return fallback
+    }
   }
 
   /**
@@ -246,10 +292,18 @@ export class OpenCodeGoLiveRuntime {
       if (result.models.length === 0 && result.diagnostics.some(item => item.code !== 'DEPRECATED_MODEL')) {
         throw new Error('llm-opencode-go-live: source produced no valid models')
       }
+      // 排序放在这里而不是 transform 里：按额度排序需要额度表，而额度与本轮目录
+      // 是分别抓取的，只有此处同时握有两者。快照顺序即所有界面看到的顺序。
+      const models = sortModels(
+        result.models,
+        limits,
+        this.readSortMode(),
+        this.readLimitPlan(),
+      )
       const snapshot: CatalogSnapshot = {
         version: 1,
         checkedAt: new Date().toISOString(),
-        models: result.models,
+        models,
         diagnostics: result.diagnostics,
         ...(limits === undefined ? {} : { limits }),
         ...(Object.keys(result.vendors).length === 0 ? {} : { vendors: result.vendors }),
@@ -388,6 +442,36 @@ async function limitsRoute(runtime: OpenCodeGoLiveRuntime): Promise<Response> {
 }
 
 /**
+ * 读取当前排序方式。
+ *
+ * 配置是 volatile 引用：Settings 写入后引用会被就地更新，因此每次刷新重新 `get()`
+ * 才能拿到新值；读不到或值非法时回退到默认排序，避免一次配置异常把目录弄乱。
+ * @param config - Cordis 配置对象。
+ * @returns 当前生效的排序方式。
+ */
+function readSortMode(config: Config): SortMode {
+  try {
+    return resolveSortMode(config.sort?.get())
+  } catch {
+    return DEFAULT_SORT_MODE
+  }
+}
+
+/**
+ * 读取当前展示档位。
+ *
+ * 与排序同一姿态：按额度排序以这一档为准，读到非法值时回退到默认档。
+ * @param config - Cordis 配置对象。
+ * @returns 当前生效的档位。
+ */
+function readLimitPlan(config: Config): LimitPlan {
+  const value = config.limitPlan?.get()
+  return typeof value === 'string' && (LIMIT_PLANS as readonly string[]).includes(value)
+    ? value as LimitPlan
+    : 'go'
+}
+
+/**
  * Cordis 插件入口。插件直接注册 Harness 原生 LLM 适配器。
  * @param ctx - Cordis 上下文。
  * @param config - 插件配置。
@@ -397,10 +481,19 @@ export function apply(
   config: Config,
 ): void {
   ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
-  const resolvedConfig = resolveConfig({ apiKeyEnv: config.apiKeyEnv.get(), catalog: config.catalog, showBalanceOverlay: config.showBalanceOverlay?.get() })
+  const resolvedConfig = resolveConfig({
+    apiKeyEnv: config.apiKeyEnv.get(),
+    catalog: config.catalog,
+    showBalanceOverlay: config.showBalanceOverlay?.get(),
+    limitPlan: config.limitPlan?.get(),
+    sort: config.sort?.get(),
+  })
   const usageSource = createUsageSource()
   const runtime = new OpenCodeGoLiveRuntime({
     config: resolvedConfig,
+    // 排序与档位都是 volatile 配置：每次刷新重新读取，改档位不必等下一次目录刷新。
+    sortMode: () => readSortMode(config),
+    limitPlan: () => readLimitPlan(config),
     source: createModelsSource(),
     limits: createLimitsSource(),
     store: resolvedConfig.catalog.cachePath === undefined

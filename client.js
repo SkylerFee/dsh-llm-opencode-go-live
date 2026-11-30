@@ -12,6 +12,16 @@ window.__ModuleLoader__.load({
     const REFRESH_ROUTE = '/api/opencode-go-live/refresh'
     /** 与 src/index.ts 的 LIMITS_ROUTE_PATH 平行定义：套餐额度只读。 */
     const LIMITS_ROUTE = '/api/opencode-go-live/limits'
+    /** 与 src/limits.ts 的 LIMIT_PLANS 平行定义：client bundle 无法 import 插件源码。 */
+    const LIMIT_PLANS = ['go', 'go-plus', 'go-teams']
+    /** 会话页模型选择器默认展示的档位；与 src/config.ts 的默认值保持一致。 */
+    const DEFAULT_LIMIT_PLAN = 'go'
+    /** 排序方式；与 src/sort.ts 的 SORT_MODES 平行定义（client bundle 无法 import 插件源码）。 */
+    const SORT_MODES = ['name-asc', 'name-desc', 'quota-asc', 'quota-desc']
+    /** 未配置时的排序方式：名称正序。 */
+    const DEFAULT_SORT_MODE = 'name-asc'
+    /** 宿主模型选择器的内联标签插槽；贡献后取代宿主内置的「名称 + 角标」渲染。 */
+    const MODEL_LABEL_SLOT = 'conversation.input.model.label'
     /** 瞬态提示的驻留时长；足够读完「新增/更新/移除」三个数字，又不至于挡住界面。 */
     const TOAST_DURATION_MS = 3200
     // 悬浮窗的纯界面偏好（位置、固定、尺寸）留在浏览器本地；是否展示由插件配置决定。
@@ -229,6 +239,14 @@ window.__ModuleLoader__.load({
         limGo: 'Go', limPlus: 'Plus', limTeams: 'Teams', limNone: '—', limMonthly: '/月',
         limHint: '额度是该模型每月的等值用量刻度，不是账户余额；用满即为该档上限。',
         vendorOther: '其他',
+        limitPlanLabel: '模型选择器额度档位',
+        limitPlanHint: '只用于会话页模型选择器；Models 页的模型列表仍并列显示三档。',
+        sortLabel: '模型列表排序',
+        sortHint: '只影响本插件的模型顺序，其他供应商不受影响。',
+        sortNameAsc: '名称正序',
+        sortNameDesc: '名称倒序',
+        sortQuotaAsc: '额度正序',
+        sortQuotaDesc: '额度倒序',
         showOverlay: '显示用量悬浮窗',
         overlayTitle: 'OpenCode Go 用量', closeOverlay: '关闭用量面板', refresh: '刷新',
         refreshing: '刷新中…',
@@ -255,6 +273,14 @@ window.__ModuleLoader__.load({
         limGo: 'Go', limPlus: 'Plus', limTeams: 'Teams', limNone: '—', limMonthly: '/mo',
         limHint: 'Allowances are each model\'s monthly equivalent-usage scale, not an account balance; using it up reaches that tier\'s cap.',
         vendorOther: 'Other',
+        limitPlanLabel: 'Model selector quota tier',
+        limitPlanHint: 'Applies to the session model selector only; the Models page list still shows all three tiers.',
+        sortLabel: 'Model list order',
+        sortHint: 'Applies to this plugin\'s models only; other providers keep their own order.',
+        sortNameAsc: 'Name A→Z',
+        sortNameDesc: 'Name Z→A',
+        sortQuotaAsc: 'Allowance low→high',
+        sortQuotaDesc: 'Allowance high→low',
         showOverlay: 'Show usage overlay',
         overlayTitle: 'OpenCode Go usage', closeOverlay: 'Close usage panel', refresh: 'Refresh',
         refreshing: 'Refreshing…',
@@ -271,6 +297,59 @@ window.__ModuleLoader__.load({
         errorNetwork: 'Query failed; try again later', errorUnknown: 'The response could not be parsed',
       },
     }
+    /**
+     * 会话页模型选择器的内联标签。
+     *
+     * 宿主把该插槽用在三个位置：trigger（输入框的模型按钮）、menu（根菜单当前值）、
+     * option（每个模型行）。契约要求渲染**非交互**内联内容——点击、搜索、焦点与勾选
+     * 都仍由宿主负责；这里只重排「角标 + 名称」并补一段额度文本。
+     *
+     * 渲染规则：
+     * - 只有本插件的模型追加额度；其他供应商原样复刻宿主的内置渲染，
+     *   包括角标在 trigger 前置、在菜单后置的差异，避免插槽贡献改变别人的样子；
+     * - 额度取当前档位，没有该档数据时不渲染，等价于配置故障时回退为纯模型名；
+     * - 名称可收缩、额度不收缩：窄窗口下先截断名称而不是切掉金额。
+     * @param props - 宿主提供的模型、供应商、位置与本地化函数。
+     * @returns 与宿主内置渲染兼容的内联内容。
+     */
+    function ModelLabel({ provider, model, placement, resolveText, plan, limits, t }) {
+      const badge = model.badge === undefined
+        ? null
+        : h('span', {
+          style: { ...BADGE_STYLE, ...(BADGE_TONE_STYLES[model.badge.tone] ?? BADGE_TONE_STYLES.neutral) },
+        }, resolveText(model.badge.text))
+      // 额度表以模型 id 为键，先取本模型的档位映射再按档位取值。
+      const quota = provider.id === ROUTE ? formatPlanLimit(limits === undefined ? undefined : limits[model.id], plan, t) : null
+      return h('span', {
+        style: {
+          display: 'inline-flex', alignItems: 'center', gap: 4,
+          maxWidth: '100%', minWidth: 0, whiteSpace: 'nowrap', verticalAlign: 'baseline',
+        },
+      },
+      // trigger 把角标放在名称前；菜单与选项行放在名称后，与宿主一致。
+      placement === 'trigger' && badge !== null ? badge : null,
+      placement === 'trigger' && badge !== null ? ' ' : null,
+      h('span', {
+        style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' },
+      }, model.name),
+      badge !== null && placement !== 'trigger' ? ' ' : null,
+      badge !== null && placement !== 'trigger' ? badge : null,
+      quota === null ? null : h('span', {
+        style: { flex: 'none', marginLeft: 4, color: 'var(--dsw-alias-label-tertiary)' },
+      }, quota))
+    }
+    /**
+     * 档位标识到本地化显示名。
+     * @param plan - 档位标识。
+     * @param t - 本地化函数。
+     * @returns 供界面与下拉框使用的显示名。
+     */
+    function planLabel(plan, t) {
+      if (plan === 'go-plus') return t('limPlus')
+      if (plan === 'go-teams') return t('limTeams')
+      return t('limGo')
+    }
+
     /** 宿主 envelope 的错误码到词典键；未知码回退到通用失败文案。 */
     const errorKeys = {
       MISSING_CREDENTIAL: 'errorMissingCredential',
@@ -644,6 +723,32 @@ window.__ModuleLoader__.load({
       return vendor.charAt(0).toUpperCase() + vendor.slice(1)
     }
 
+    /** 宿主 Tag 四个语调配色的复刻：插件不能 import 宿主 CSS Module。 */
+    const BADGE_TONE_STYLES = {
+      neutral: {
+        background: 'var(--dsw-alias-bg-module-platform)',
+        color: 'var(--dsw-alias-label-secondary)',
+      },
+      info: {
+        background: 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent)',
+        color: 'var(--dsw-alias-state-business-primary)',
+      },
+      success: {
+        background: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent)',
+        color: 'var(--dsw-alias-state-success-primary)',
+      },
+      warning: {
+        background: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent)',
+        color: 'var(--dsw-alias-state-warn-primary)',
+      },
+    }
+    /** 宿主角标胶囊的基础几何：与宿主 Tag 一致，保证非本插件的模型看起来没变。 */
+    const BADGE_STYLE = {
+      display: 'inline-flex', alignItems: 'center', borderRadius: 999,
+      padding: '1px 8px', fontSize: 11, lineHeight: '17px', fontWeight: 500,
+      whiteSpace: 'nowrap', flex: 'none',
+    }
+
     /**
      * 把一个模型的额度渲染成「Go $15 · Plus $60 · Teams $20」。
      *
@@ -666,6 +771,62 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 把单档额度渲染成「$60/月」，或在缺档时返回 null。
+     *
+     * 与三档版本的降级语义一致：数字显示美元、`null`（免费模型）显示 ∞、
+     * 该档缺失则不渲染，让界面回退为纯模型名。
+     * @param limits - 该模型的额度映射。
+     * @param plan - 当前选中的档位。
+     * @param t - 本地化函数。
+     * @returns 供内联渲染的额度文本；该档没有数据时为 null。
+     */
+    function formatPlanLimit(limits, plan, t) {
+      const value = limits?.[plan]
+      if (value === null) return '∞'
+      if (typeof value === 'number') return `$${value}${t('limMonthly')}`
+      return null
+    }
+
+    /**
+     * 读取会话页模型选择器的档位设置。
+     *
+     * 与展示开关同一来源、同一降级姿态：读不到或值不合法时回到默认档，
+     * 不把配置故障放大成「供应商消失」。
+     * @param ctx - 客户端上下文。
+     * @returns 当前生效的档位。
+     */
+    async function readLimitPlan(ctx) {
+      try {
+        const settings = await ctx.remote.settings.describe()
+        if (!settings.ok) return DEFAULT_LIMIT_PLAN
+        const namespace = settings.value.namespaces.find(item => item.ns === NS)
+        const value = namespace && namespace.value ? namespace.value.limitPlan : undefined
+        return LIMIT_PLANS.includes(value) ? value : DEFAULT_LIMIT_PLAN
+      } catch {
+        return DEFAULT_LIMIT_PLAN
+      }
+    }
+
+    /**
+     * 写入会话页模型选择器的档位。
+     *
+     * 与悬浮窗开关共用同一 namespace 与 revision 读取方式：两个入口都不会
+     * 把对方的写标记为过期。
+     * @param ctx - 客户端上下文。
+     * @param next - 目标档位。
+     * @returns 成功时 undefined；失败时返回宿主诊断消息。
+     */
+    async function writeLimitPlan(ctx, next) {
+      const settings = await ctx.remote.settings.describe()
+      const namespace = settings.ok ? settings.value.namespaces.find(item => item.ns === NS) : undefined
+      const revision = namespace && typeof namespace.revision === 'number' ? namespace.revision : undefined
+      const result = await ctx.remote.settings.mutate(NS, [
+        { op: 'set', path: ['limitPlan'], value: next },
+      ], revision)
+      return result.ok ? undefined : result.error.message
+    }
+
+    /**
      * 请求宿主主动刷新模型目录。
      *
      * 与余额查询一样按信封收敛：网络故障、宿主未注册该路由（旧宿主）或响应结构异常
@@ -684,6 +845,58 @@ window.__ModuleLoader__.load({
       } catch {
         return { ok: false, code: 'NETWORK', message: '' }
       }
+    }
+
+    /**
+     * 把排序方式翻译成本地化标签。
+     * @param mode - 排序方式标识。
+     * @param t - 本地化函数。
+     * @returns 下拉框里显示的文字。
+     */
+    function sortLabel(mode, t) {
+      if (mode === 'name-desc') return t('sortNameDesc')
+      if (mode === 'quota-asc') return t('sortQuotaAsc')
+      if (mode === 'quota-desc') return t('sortQuotaDesc')
+      return t('sortNameAsc')
+    }
+
+    /**
+     * 读取模型列表排序方式。
+     *
+     * 排序最终在宿主侧完成（快照顺序即界面顺序），这里读它只为了把下拉框的当前值
+     * 显示正确；读不到时回退到默认值。
+     * @param ctx - 客户端上下文。
+     * @returns 当前生效的排序方式。
+     */
+    async function readSortMode(ctx) {
+      try {
+        const settings = await ctx.remote.settings.describe()
+        if (!settings.ok) return DEFAULT_SORT_MODE
+        const namespace = settings.value.namespaces.find(item => item.ns === NS)
+        const value = namespace && namespace.value ? namespace.value.sort : undefined
+        return SORT_MODES.includes(value) ? value : DEFAULT_SORT_MODE
+      } catch {
+        return DEFAULT_SORT_MODE
+      }
+    }
+
+    /**
+     * 写入模型列表排序方式。
+     *
+     * 与档位共用同一 namespace 与 revision 读取方式，两个下拉框不会把对方的写
+     * 标记为过期（settings-conflict）。
+     * @param ctx - 客户端上下文。
+     * @param next - 目标排序方式。
+     * @returns 成功时 undefined；失败时返回宿主诊断消息。
+     */
+    async function writeSortMode(ctx, next) {
+      const settings = await ctx.remote.settings.describe()
+      const namespace = settings.ok ? settings.value.namespaces.find(item => item.ns === NS) : undefined
+      const revision = namespace && typeof namespace.revision === 'number' ? namespace.revision : undefined
+      const result = await ctx.remote.settings.mutate(NS, [
+        { op: 'set', path: ['sort'], value: next },
+      ], revision)
+      return result.ok ? undefined : result.error.message
     }
 
     /** 读取展示开关；读不到时按默认展示，避免把配置故障放大成界面消失。 */
@@ -756,12 +969,16 @@ window.__ModuleLoader__.load({
         const group = catalog.ok ? catalog.value.groups.find(item => item.id === ROUTE) : undefined
         const failure = catalog.ok ? catalog.value.failures.find(item => item.id === ROUTE) : undefined
         const overlayValue = namespace && namespace.value ? namespace.value.showBalanceOverlay : undefined
+        const planValue = namespace && namespace.value ? namespace.value.limitPlan : undefined
+        const sortValue = namespace && namespace.value ? namespace.value.sort : undefined
         return {
           ref,
           configured: credential?.ok ? credential.value[ref]?.configured === true : false,
           writable: credential?.ok ? credential.value[ref]?.writable !== false : false,
           models: group?.models ?? [],
           overlayEnabled: typeof overlayValue === 'boolean' ? overlayValue : true,
+          limitPlan: LIMIT_PLANS.includes(planValue) ? planValue : DEFAULT_LIMIT_PLAN,
+          sortMode: SORT_MODES.includes(sortValue) ? sortValue : DEFAULT_SORT_MODE,
           error: !settings.ok ? settings.error.message
             : ref === null ? t('settingsUnavailable')
               : credential && !credential.ok ? credential.error.message
@@ -780,12 +997,14 @@ window.__ModuleLoader__.load({
         function LiveProviderCard({ t }) {
           const [view, setView] = React.useState({
             ref: null, configured: false, writable: false, models: [],
-            overlayEnabled: true, error: null,
+            overlayEnabled: true, limitPlan: DEFAULT_LIMIT_PLAN, sortMode: DEFAULT_SORT_MODE, error: null,
           })
           const [draft, setDraft] = React.useState('')
           const [editing, setEditing] = React.useState(false)
           const [saving, setSaving] = React.useState(false)
           const [savingOverlay, setSavingOverlay] = React.useState(false)
+          const [savingPlan, setSavingPlan] = React.useState(false)
+          const [savingSort, setSavingSort] = React.useState(false)
           const [notice, setNotice] = React.useState('')
           const [revision, setRevision] = React.useState(0)
           /** 主动刷新进行中：按钮置灰，避免连点叠加请求（运行时本身也会合并请求）。 */
@@ -879,6 +1098,68 @@ window.__ModuleLoader__.load({
           }
 
           /**
+           * 切换会话页模型选择器展示的额度档位。
+           *
+           * 与展示开关同构：乐观更新，写失败回滚并显示宿主诊断；写入成功后自增
+           * revision，让模型选择器通过 settings/document-updated 同步到新档位。
+           * @param event - 档位选择控件的 change 事件。
+           */
+          async function changeLimitPlan(event) {
+            const next = event.target.value
+            if (savingPlan || !LIMIT_PLANS.includes(next) || next === view.limitPlan) return
+            const previous = view.limitPlan
+            setView(current => ({ ...current, limitPlan: next }))
+            setSavingPlan(true)
+            setNotice('')
+            try {
+              const message = await writeLimitPlan(ctx, next)
+              if (message !== undefined) {
+                setView(current => ({ ...current, limitPlan: previous }))
+                setNotice(message)
+                return
+              }
+              setRevision(value => value + 1)
+            } catch (error) {
+              setView(current => ({ ...current, limitPlan: previous }))
+              setNotice(String(error))
+            } finally {
+              setSavingPlan(false)
+            }
+          }
+
+          /**
+           * 切换模型列表排序方式。
+           *
+           * 与档位同构：乐观更新，写失败回滚并显示宿主诊断。排序本身在宿主侧的
+           * 目录快照上完成，因此这里写成功后请求一次主动刷新，让新顺序立刻可见。
+           * @param event - 排序控件的 change 事件。
+           */
+          async function changeSortMode(event) {
+            const next = event.target.value
+            if (savingSort || !SORT_MODES.includes(next) || next === view.sortMode) return
+            const previous = view.sortMode
+            setView(current => ({ ...current, sortMode: next }))
+            setSavingSort(true)
+            setNotice('')
+            try {
+              const message = await writeSortMode(ctx, next)
+              if (message !== undefined) {
+                setView(current => ({ ...current, sortMode: previous }))
+                setNotice(message)
+                return
+              }
+              // 排序在快照产出时完成，改动要等下一轮刷新才生效，因此这里主动触发一次。
+              await requestCatalogRefresh()
+              setRevision(value => value + 1)
+            } catch (error) {
+              setView(current => ({ ...current, sortMode: previous }))
+              setNotice(String(error))
+            } finally {
+              setSavingSort(false)
+            }
+          }
+
+          /**
            * 主动刷新模型目录，并用瞬态提示回报变化。
            *
            * 刷新由宿主运行时完成（与定时刷新共用同一请求），成功后宿主会发布
@@ -937,6 +1218,27 @@ window.__ModuleLoader__.load({
                 onChange: toggleOverlay,
               }),
               t('showOverlay')),
+            h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, flexWrap: 'wrap' } },
+              t('limitPlanLabel'),
+              // 单选：三档互斥，避免会话页 trigger 同时塞入三档文本。
+              h('select', {
+                value: view.limitPlan, disabled: savingPlan,
+                'aria-label': t('limitPlanLabel'),
+                style: { ...inputStyle, minHeight: 28, width: 'auto', padding: '2px 8px' },
+                onChange: changeLimitPlan,
+              },
+              LIMIT_PLANS.map(plan => h('option', { key: plan, value: plan }, planLabel(plan, t))))),
+            h('p', { style: { margin: 0, fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, t('limitPlanHint')),
+            h('label', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, flexWrap: 'wrap' } },
+              t('sortLabel'),
+              h('select', {
+                value: view.sortMode, disabled: savingSort,
+                'aria-label': t('sortLabel'),
+                style: { ...inputStyle, minHeight: 28, width: 'auto', padding: '2px 8px' },
+                onChange: changeSortMode,
+              },
+              SORT_MODES.map(mode => h('option', { key: mode, value: mode }, sortLabel(mode, t))))),
+            h('p', { style: { margin: 0, fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' } }, t('sortHint')),
             notice ? h('p', { role: 'status', style: { margin: 0, fontSize: 12 } }, notice) : null,
             view.error ? h('p', { role: 'alert', style: { margin: 0, fontSize: 12, color: 'var(--dsw-alias-state-error-primary)' } }, view.error) : null,
             h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
@@ -1430,6 +1732,49 @@ window.__ModuleLoader__.load({
           }, resizeIcon())))
         }
 
+        /**
+         * 会话页模型选择器的额度标签。
+         *
+         * 宿主按会话实例化该插槽，每次渲染都会带上 provider/model/placement；这里只
+         * 订阅设置与额度两个数据源，不持有交互状态。宿主在目录尚未加载、或所选模型
+         * 不在显示目录里时不会调用插槽，因此无需处理空选择。
+         */
+        function LiveModelLabel({ provider, model, placement, resolveText, t }) {
+          const [plan, setPlan] = React.useState(DEFAULT_LIMIT_PLAN)
+          const [limits, setLimits] = React.useState(null)
+          React.useEffect(() => {
+            let active = true
+            let generation = 0
+            /** 后到的响应不得覆盖新读取的档位或额度。 */
+            async function loadPlan() {
+              const current = ++generation
+              const next = await readLimitPlan(ctx)
+              if (active && current === generation) setPlan(next)
+            }
+            /** 读取额度；失败按"没有额度"处理，界面回退为纯模型名。 */
+            async function loadLimits() {
+              const next = await queryLimits()
+              if (active) setLimits(next)
+            }
+            void loadPlan()
+            void loadLimits()
+            const disposers = [
+              ctx.remote.$on('settings/document-updated', (ns) => { if (ns === NS) void loadPlan() }),
+              // 目录刷新会重建快照并换掉额度：挂载一次不够，必须跟着拓扑通知重取。
+              ctx.remote.$on('llm/adapters-updated', () => { void loadLimits() }),
+            ]
+            return () => { active = false; generation++; for (const dispose of disposers) dispose() }
+          }, [])
+          return h(ModelLabel, {
+            provider, model, placement, resolveText, t,
+            plan,
+            limits: limits === null ? undefined : limits.limits,
+          })
+        }
+
+        ctx.slots.inject(MODEL_LABEL_SLOT, () => ctx.slots.register({
+          name: MODEL_LABEL_SLOT, locale: 'opencodeGoLive',
+        }, LiveModelLabel))
         ctx.slots.inject('settings.models.footer', () => ctx.slots.register({
           name: 'settings.models.footer', id: ROUTE, locale: 'opencodeGoLive',
         }, LiveProviderCard))

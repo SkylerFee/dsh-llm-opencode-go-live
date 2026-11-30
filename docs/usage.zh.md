@@ -6,7 +6,21 @@
 
 ## 准备与安装
 
-需要 Node.js 22.19 及以上（pi-ai 声明的最低版本）、pnpm，以及 0.1.7-rc.1 及以上的 DeepSeek Harness Web profile。插件声明的 peer 依赖为 `@deepseek-ai/cordis` `~4.0.4 || ~4.0.5-alpha.1`，以及 `@deepseek-ai/dsh-credentials`、`@deepseek-ai/dsh-llm`、`@deepseek-ai/dsh-llm-pi-ai`、`@deepseek-ai/dsh-settings` 的 `>=0.1.7-rc.1`；只声明下限。宿主用 `includePrerelease: true` 判定 peer，预发布与新开的 patch 线都自动落在范围内，无需再补分支；代价是没有上界也意味着未来的 `0.3.0` 或 `1.0.0` 会被放行，需要停留在 0.2 线时应固定插件版本。`@deepseek-ai/cordis` 保留上界。宿主还需提供 `@earendil-works/pi-ai` `^0.87.1 || ^1.0.0`；DSH 在运行时将该 peer 解析到宿主的 pi-ai，链接源码目录安装时也适用；该范围同时覆盖 0.87.1 线和宿主实际提供的 1.x 构建（1.0.2、1.1.0）。插件保留 pi-ai `1.1.0` 开发依赖，用于独立构建和测试。DSH 的 Web profile 必须能正常启动。
+**运行环境**：Node.js 22.19 及以上（pi-ai 声明的最低版本）、pnpm，以及 0.1.7-rc.1 及以上的 DeepSeek Harness Web profile。DSH 的 Web profile 必须能正常启动。
+
+**harness peer 依赖**（只声明下限）：
+
+| 包 | 范围 |
+| --- | --- |
+| `@deepseek-ai/cordis` | `~4.0.4 \|\| ~4.0.5-alpha.1`（保留上界） |
+| `@deepseek-ai/dsh-credentials` | `>=0.1.7-rc.1` |
+| `@deepseek-ai/dsh-llm` | `>=0.1.7-rc.1` |
+| `@deepseek-ai/dsh-llm-pi-ai` | `>=0.1.7-rc.1` |
+| `@deepseek-ai/dsh-settings` | `>=0.1.7-rc.1` |
+
+宿主用 `includePrerelease: true` 判定 peer，预发布与新开的 patch 线都自动落在范围内，无需再补分支。代价是没有上界也意味着未来的 `0.3.0` 或 `1.0.0` 会被放行；需要停留在 0.2 线时应固定插件版本。`@deepseek-ai/cordis` 保留上界，因为那边的大版本变动属于协议变更。
+
+**pi-ai**：宿主还需提供 `@earendil-works/pi-ai` `^0.87.1 || ^1.0.0`。DSH 在运行时将该 peer 解析到宿主的 pi-ai，链接源码目录安装时也适用；该范围同时覆盖 0.87.1 线和宿主实际提供的 1.x 构建（1.0.2、1.1.0）。插件保留 pi-ai `1.1.0` 开发依赖，用于独立构建和测试。
 
 ### 从 npm 安装
 
@@ -24,7 +38,13 @@ dsh plugin --profile web add @skylerfee/dsh-llm-opencode-go-live
 pnpm dsh plugin --profile web add @skylerfee/dsh-llm-opencode-go-live
 ```
 
-安装会把包内 `cordis.patch.yml` 加入 Web profile 的 bundle 层，设置默认凭据引用 `OPENCODE_GO_LIVE_API_KEY`，并将目录快照放在 Harness home 的 `cache/opencode-go-live.json`（默认即 `~/.dsh/cache/opencode-go-live.json`，设置 `$DSH_HOME` 时位于其下）。安装不会更改默认模型。安装或更新 bundle 后重启 Web profile；从源码运行 DSH 时，主仓库需要已有构建产物。
+安装会做三件事：
+
+1. 把包内 `cordis.patch.yml` 加入 Web profile 的 bundle 层；
+2. 设置默认凭据引用 `OPENCODE_GO_LIVE_API_KEY`；
+3. 把目录快照放在 Harness home 的 `cache/opencode-go-live.json`（默认即 `~/.dsh/cache/opencode-go-live.json`，设置 `$DSH_HOME` 时位于其下）。
+
+安装不会更改默认模型。安装或更新 bundle 后需重启 Web profile；从源码运行 DSH 时，主仓库需要已有构建产物。
 
 ### 从源码安装
 
@@ -51,7 +71,9 @@ ls ~/.dsh/profiles/web/node_modules/@skylerfee/dsh-llm-opencode-go-live/lib/inde
 
 #### 已装 npm 版时切换到本地构建
 
-要把正在运行的 profile 从 npm 版切到本地构建，必须先移除再安装：宿主的插件管理在 HMR 可用时会把"已在依赖里"的包判为已安装（`already-installed`），直接 `add` 会被拒绝。`--profile` 取实际在跑的 profile——桌面应用是 `desktop`，Web 客户端是 `web`。
+**必须先移除再安装**：宿主的插件管理在 HMR 可用时会把「已在依赖里」的包判为已安装（`already-installed`），直接 `add` 会被拒绝。
+
+**`--profile` 取值**：实际在跑的 profile——桌面应用是 `desktop`，Web 客户端是 `web`。
 
 ```sh
 # 1) 构建本地插件；产物 lib/ 在 .gitignore 内，由构建生成
@@ -99,13 +121,53 @@ node "$DSH_CLI" plugin --profile desktop add @skylerfee/dsh-llm-opencode-go-live
 
 ![在模型数量旁点击「刷新模型列表」，完成后提示新增、更新、移除的模型数量](img/refresh.png)
 
-展开模型列表后，模型按厂商分组，组头是厂名与模型数量；每个模型下方一行显示它在 Go / Go Plus / Go Teams 三档下的月度等值额度：
+展开模型列表后，模型按厂商分组，组头是厂名与模型数量，组内顺序由卡片上的**模型列表排序**决定（默认按名称正序）；每个模型下方一行显示它在 Go / Go Plus / Go Teams 三档下的月度等值额度：
 
 ![模型列表按厂商分组，每行显示三档月度额度；免费模型显示 ∞](img/model-list.png)
 
+### 卡片上的两个设置
+
+![卡片上的「模型选择器额度档位」与「模型列表排序」两个下拉框，以及各自的说明文字](img/model-setting.png)
+
+#### 模型选择器额度档位（`limitPlan`）
+
+决定会话页模型选择器显示哪一档额度：单选 **Go** / **Go Plus** / **Go Teams**，默认 **Go**。
+
+- 只影响会话页的模型按钮与模型行；Models 页的模型列表仍并列显示三档。
+- 该档额度取不到时不追加任何内容，回退为纯模型名。
+
+#### 模型列表排序（`sort`）
+
+决定模型的显示顺序：
+
+| 取值 | 含义 |
+| --- | --- |
+| `name-asc`（默认） | 名称正序，忽略大小写 |
+| `name-desc` | 名称倒序 |
+| `quota-asc` | 额度从低到高 |
+| `quota-desc` | 额度从高到低 |
+
+- 额度排序跟随**模型选择器额度档位**当前那一档；换档位后顺序也跟着变。
+- 该档没有数据的模型始终排在最后。
+- 只作用于本插件的模型，其他供应商的顺序不受影响。
+- 切换后会立即请求一次目录刷新，新顺序马上生效。
+
+会话页的模型菜单里，每个模型名后都会带上所选档位的额度（下图档位为 Go，排序为额度正序）：
+
+![会话页模型菜单：每个模型后显示所选档位的月度额度](img/model-select.png)
+
+输入框的模型按钮也会带同一份额度，形如 `DeepSeek V4.1 Flash 1017  $100/月`：
+
+![输入框的模型按钮显示模型名与所选档位额度](img/session-model.png)
+
+额度文本紧跟在模型名之后，窄窗口下先截断模型名而不是金额。`/model` 斜杠命令的行不走这个插槽，因此那里不显示额度。
+
 ## 用量悬浮窗
 
-卡片中的**显示用量悬浮窗**开关控制右下角的用量控件。该开关写入插件配置 `showBalanceOverlay`，**未配置时的默认值是开启**，因此新装即显示，重启 profile 后保持。若宿主读取不到该字段（例如尚未写入过配置），同样按开启处理。
+卡片中的**显示用量悬浮窗**开关控制右下角的用量控件，写入插件配置 `showBalanceOverlay`。
+
+- **默认开启**：新装即显示，重启 profile 后保持。
+- **读取不到时按开启处理**（例如尚未写入过配置）。
 
 用量控件有三种形态，由指针与按钮驱动：
 
@@ -131,7 +193,17 @@ node "$DSH_CLI" plugin --profile desktop add @skylerfee/dsh-llm-opencode-go-live
 
 ![用量悬浮窗旧版徽章展开为完整面板](img/usage-view.gif)
 
-圆环的**进度弧**含义与完整面板一致：绿色为充裕、≥80% 转琥珀色、`rate-limited` 转错误色；**底轨**使用中性灰，深浅两种主题下都能看出完整的圆；横条进度条的底轨同样是中性灰，未填充部分在浅色主题下也可见。没有数据时圆环只画底轨、文字显示 `Go-…`；查询失败时显示 `Go-⚠`。
+**颜色与降级**：
+
+| 状态 | 表现 |
+| --- | --- |
+| 充裕 | 绿色 |
+| ≥80% | 琥珀色 |
+| `rate-limited` | 错误色 |
+| 没有数据 | 只画底轨，文字显示 `Go-…` |
+| 查询失败 | 文字显示 `Go-⚠` |
+
+圆环的**进度弧**含义与完整面板一致。**底轨**使用中性灰，深浅两种主题下都能看出完整的圆；横条进度条的底轨同样是中性灰，未填充部分在浅色主题下也可见。
 
 | 操作 | 行为 |
 | --- | --- |
@@ -154,7 +226,9 @@ node "$DSH_CLI" plugin --profile desktop add @skylerfee/dsh-llm-opencode-go-live
 | 本周 | 周窗口，额度为月额度的 50%。 |
 | 本月 | 月窗口，额度为 100%；用尽即进入 `rate-limited`。 |
 
-每行显示百分比、进度条与重置倒计时；进度条在接近上限时转为琥珀色，进入 `rate-limited` 后转为错误色。面板标题栏的按钮为：
+每行显示百分比、进度条与重置倒计时；进度条在接近上限时转为琥珀色，进入 `rate-limited` 后转为错误色。
+
+面板标题栏的按钮：
 
 | 按钮 | 行为 |
 | --- | --- |
@@ -179,13 +253,30 @@ node "$DSH_CLI" plugin --profile desktop add @skylerfee/dsh-llm-opencode-go-live
 | 方向键（手柄聚焦时） | ←／→ 改宽度，↑／↓ 改高度，每次 16px。 |
 | 尺寸限制 | 最小 200×120，最大 480×520；视口更小时上限进一步收缩（保留 24px 边距），永远不会小于最小值。 |
 
-默认宽度为 264px、高度随内容自适应；一旦调整过，宽高都会固定下来，超出部分在内容区内部滚动（标题行与手柄始终可见）。尺寸保存在浏览器 `localStorage`，手工改坏或换了更小的窗口后，会在挂载时收敛到合法区间。
+**默认尺寸**：宽度 264px、高度随内容自适应。一旦调整过，宽高都会固定下来，超出部分在内容区内部滚动（标题行与手柄始终可见）。
 
-形态由指针与按钮驱动，不做持久化：重新加载后总是从收缩态开始。位置、固定位置与尺寸属于浏览器本地界面偏好（`localStorage` 的 `opencode-go-live.overlay.pos`／`.pinned`／`.size`），不写入插件配置；是否展示由插件配置决定。
+**持久化范围**：
 
-数据由宿主的余额路由 `GET /api/opencode-go-live/balance` 获取：宿主用 `apiKeyEnv` 引用的凭据向 `https://opencode.ai/zen/go/v1/usage` 发起请求，只把归一化的用量结果交给浏览器，API Key 不会离开宿主进程。该端点未出现在 OpenCode 公开文档中，属于上游实现约定；若上游调整端点，用量面板会显示查询失败而不是影响模型调用。
+| 项目 | 存放位置 |
+| --- | --- |
+| 位置、固定位置、尺寸 | 浏览器 `localStorage` 的 `opencode-go-live.overlay.pos`／`.pinned`／`.size` |
+| 是否展示 | 插件配置 `showBalanceOverlay` |
+| 当前形态 | 不持久化，重新加载后总是从收缩态开始 |
 
-面板在挂载时查询一次，之后每 5 分钟自动刷新，也可以点刷新按钮手动查询（10 秒内不会重复发起）。密钥更新后会自动重新查询。
+尺寸手工改坏或换了更小的窗口后，会在挂载时收敛到合法区间。形态由指针与按钮驱动。
+
+### 数据来源
+
+宿主用 `apiKeyEnv` 引用的凭据向 `https://opencode.ai/zen/go/v1/usage` 发起请求，只把归一化的用量结果交给浏览器——**API Key 不会离开宿主进程**。浏览器侧通过 `GET /api/opencode-go-live/balance` 读取该结果。
+
+该端点未出现在 OpenCode 公开文档中，属于上游实现约定；若上游调整端点，用量面板会显示查询失败，而不会影响模型调用。
+
+### 查询时机
+
+- 面板挂载时查询一次；
+- 之后每 5 分钟自动刷新；
+- 也可以点刷新按钮手动查询（10 秒内不会重复发起）；
+- 密钥更新后自动重新查询。
 
 ## 配置参考
 
@@ -202,20 +293,41 @@ llm-opencode-go-live:
     refreshRetryMinMs: 60000
     refreshRetryMaxMs: 600000
   showBalanceOverlay: true
+  limitPlan: go
+  sort: name-asc
 ```
+
+#### 凭据
 
 | 字段 | 默认值 | 作用 |
 | --- | --- | --- |
 | `apiKeyEnv` | `OPENCODE_GO_LIVE_API_KEY` | 每次模型调用时由 DSH 凭据服务解析的引用；与内置 `opencode-go` 路由使用的引用相互独立。 |
+
+#### 目录缓存
+
+| 字段 | 默认值 | 作用 |
+| --- | --- | --- |
 | `catalog.cachePath` | `dshHomePath('cache', 'opencode-go-live.json')` | 绝对路径；bundle 默认指向 Harness home 下的 `cache/opencode-go-live.json`（默认即 `~/.dsh/cache/opencode-go-live.json`，设置 `$DSH_HOME` 时位于其下），目录由此跨重启恢复。只有手工挂载且不设置该字段时才仅保存在内存。 |
+
+#### 刷新调度
+
+| 字段 | 默认值 | 作用 |
+| --- | --- | --- |
 | `catalog.refreshOnStart` | `true` | 启动时从 Models.dev 刷新目录。 |
 | `catalog.refreshIntervalMs` | `600000`（10 分钟） | 后续刷新间隔，单位毫秒；`0` 禁用定时刷新。调低它会按比例增加对 Models.dev 的请求量。 |
 | `catalog.refreshTimeoutMs` | `10000` | 单次目录请求超时，单位毫秒；`0` 禁用超时。 |
 | `catalog.refreshRetryMinMs` | `60000` | 刷新失败后首次重试的等待，单位毫秒；每次连续失败翻倍。`0` 表示立即重试。 |
 | `catalog.refreshRetryMaxMs` | `refreshIntervalMs` | 该退避的等待上限，单位毫秒；默认等于常规间隔，避免失败后反而比定时刷新更少尝试。 |
-| `showBalanceOverlay` | `true` | 是否显示用量悬浮窗；由 Models 卡片内的开关读写，Host 运行时不读取该值。 |
 
-目录字段由插件配置管理，插件的 Models 卡片编辑 API Key、切换用量悬浮窗开关，并可主动刷新模型目录。刷新开始前会尝试恢复快照；刷新失败保留最近一次成功目录。API Key 不会写入目录快照。
+#### 界面展示
+
+| 字段 | 默认值 | 作用 |
+| --- | --- | --- |
+| `showBalanceOverlay` | `true` | 是否显示用量悬浮窗；由 Models 卡片内的开关读写，Host 运行时不读取该值。 |
+| `limitPlan` | `go` | 会话页模型选择器显示哪一档额度，取值只能是 `go`、`go-plus`、`go-teams`；由 Models 卡片内的选择框读写。Host 运行时也读取它：`quota-*` 排序以这一档的额度为准。未知档位会让配置解析失败而不是静默回退。 |
+| `sort` | `name-asc` | 模型列表排序：`name-asc`／`name-desc`／`quota-asc`／`quota-desc`；由 Models 卡片内的选择框读写，排序在目录刷新时作用于快照，因此对会话页选择器、Models 卡片与 `/model` 弹窗同时生效。未知取值会让配置解析失败。 |
+
+目录字段由插件配置管理，插件的 Models 卡片编辑 API Key、切换用量悬浮窗开关、选择额度档位与排序方式，并可主动刷新模型目录。刷新开始前会尝试恢复快照；刷新失败保留最近一次成功目录。API Key 不会写入目录快照。
 
 ## 排查
 

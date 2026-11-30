@@ -101,6 +101,8 @@ export function transformProvider(provider: SourceProvider): TransformResult {
     })
   }
   diagnostics.push(...policyGroupDiagnostics(models))
+  // 排序不在这里做：按额度排序需要额度表，而额度与目录是同一轮刷新里分别抓取的，
+  // 只有运行时同时持有两者才能排序（见 `OpenCodeGoLiveRuntime.refreshOnce`）。
   return { models, diagnostics, vendors }
 }
 

@@ -45,6 +45,18 @@ test('使用 pi-ai 策略基线保留三类 OpenCode Go 协议', () => {
   ])
 })
 
+test('转换阶段保留来源顺序，排序交给运行时', () => {
+  // 排序需要额度表（按额度排序），而额度在运行时才与目录汇合，因此转换阶段
+  // 不能排。这里锁住这一分工：谁把排序塞回 transform，此用例就会失败。
+  const result = transformProvider({
+    models: {
+      'zeta-model': { name: 'zeta', tool_call: true, limit: { context: 100, output: 10 } },
+      'Alpha-model': { name: 'Alpha', tool_call: true, limit: { context: 100, output: 10 } },
+    },
+  })
+  assert.deepEqual(result.models.map(model => model.id), ['zeta-model', 'Alpha-model'])
+})
+
 test('动态 Provider 复用 pi-ai 的请求实现', () => {
   const result = transformProvider({
     models: {
