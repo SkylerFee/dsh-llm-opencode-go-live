@@ -79,23 +79,6 @@ export function policyFor(modelId: string): OpenCodeGoPolicy {
 }
 
 /**
- * 统计每个协议下有多少已知模型使用同一个端点。
- *
- * 上游把同一系列模型放在一起时，同一协议通常只对应一个端点；端点分散说明
- * pi-ai 的静态表与来源目录已经错位（例如协议升级后新旧模型混在了同一组里）。
- * 深度小于 2 的值不出现在结果中——只有一个模型时谈不上"不一致"。
- */
-const API_BASE_URL_VARIANTS: Readonly<Record<OpenCodeGoApi, number>> = (() => {
-  const seen = new Map<OpenCodeGoApi, Set<string>>()
-  for (const policy of Object.values(OPEN_CODE_GO_POLICIES)) {
-    const set = seen.get(policy.api) ?? new Set<string>()
-    set.add(policy.baseUrl)
-    seen.set(policy.api, set)
-  }
-  return Object.fromEntries([...seen].map(([api, urls]) => [api, urls.size])) as Record<OpenCodeGoApi, number>
-})()
-
-/**
  * 判断已知策略在协议与端点的组合上是否自洽。
  *
  * 借鉴官方 Console 集成按 provider 分组校验的做法：同一 provider 下允许的协议由
@@ -112,14 +95,6 @@ export function isPolicyConsistent(api: OpenCodeGoApi, baseUrl: string): boolean
     if (policy.api === api) return policy.baseUrl === baseUrl
   }
   return false
-}
-
-/**
- * 统计每个协议下的端点数量，供调用方判断策略表是否出现分组歧义。
- * @returns 每个协议对应的不同端点个数；未出现的协议不在结果中。
- */
-export function policyBaseUrlVariants(): Readonly<Partial<Record<OpenCodeGoApi, number>>> {
-  return API_BASE_URL_VARIANTS
 }
 
 /** 将策略协议转换为 pi-ai 的 API 类型。 */
