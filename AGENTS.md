@@ -2,7 +2,7 @@
 
 ## 任务入口
 
-涉及模型来源、协议策略、缓存、刷新、路由或验收行为时，先阅读 [动态目录设计](docs/opencode-go-live-dynamic-catalog-design.md)（[中文版](docs/opencode-go-live-dynamic-catalog-design.zh.md)），并把它作为当前行为真源。设计文档与实现不一致时，先确认是设计变更还是实现缺陷，再修改对应一处。
+先读 [术语表](GLOSSARY.md) 对齐命名。涉及模型来源、协议策略、缓存、刷新、路由或验收行为时，再阅读 [动态目录设计](docs/opencode-go-live-dynamic-catalog-design.md)（[中文版](docs/opencode-go-live-dynamic-catalog-design.zh.md)），并把它作为当前行为真源。设计文档与实现不一致时，先确认是设计变更还是实现缺陷，再修改对应一处。
 
 ## 分支与发布
 
@@ -19,7 +19,7 @@
 ## 修改流程
 
 1. 先检查 `git status --short`，保留已有未提交改动；只修改本插件需要的文件。
-2. 按 `src/config.ts`、`source.ts`、`policy.ts`、`transform.ts`、`store.ts`、`provider.ts` 的职责放置代码。跨模块抽象只有在已有调用者需要时才增加。
+2. 按各模块职责放置代码：`config.ts`（配置解析）、`source.ts`（Models.dev 读取）、`policy.ts`（协议策略）、`transform.ts`（校验与转换）、`store.ts`（快照存取）、`diff.ts`（前后快照比较）、`limits.ts`（套餐额度）、`vendor.ts`（厂商归属）、`sort.ts`（排序策略）、`balance.ts`（订阅用量）、`provider.ts`（pi-ai 传输）、`index.ts`（Cordis 组装与路由）。跨模块抽象只有在已有调用者需要时才增加。
 3. 非平凡转换、缓存或并发逻辑必须添加一个能失败的最小测试；来源网络使用固定替身，不在单元测试访问真实服务。
 4. 修改配置、路由、缓存或模型字段后，更新 `README.md` 或设计文档中受影响的事实，保持中文说明和函数 JSDoc。英文是主语言：`README.md` 与 `README.zh.md`、`docs/*.md` 与 `docs/*.zh.md` 成对存在，改动一侧时同步另一侧。
 5. 完成前运行 `pnpm run check`；涉及发布内容时再运行 `pnpm pack --dry-run`，确认产物不包含 `node_modules/`、测试文件或敏感数据。
