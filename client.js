@@ -847,6 +847,100 @@ window.__ModuleLoader__.load({
       }
     }
 
+
+    /**
+     * 额度与档位的共享数据源。
+     *
+     * 两者都是全局展示数据，但模型选择器会给**每个模型行**挂一个标签组件：宿主在
+     * 菜单关闭时卸载整个子树，一次打开会重新挂载全部行。若把状态留在各组件里，
+     * 一次打开就是「每个行各发一次请求 + 首帧无额度」——界面先闪一次默认列表，
+     * 一次读还被放大成几十次读。
+     *
+     * 因此把状态提到模块级：
+     * - **single-flight**：并发读取复用同一个 Promise，菜单反复开合只发一次；
+     * - **订阅**：数据到达后一次通知替代每行各自 setState；
+     * - **无空首帧**：数据已在模块里，重开菜单时首个渲染帧就带额度。
+     *
+     * 读取失败保留上一次成功的数据：额度是纯展示增强，不该被一次抖动清空。
+     */
+    const limitsStore = (() => {
+      /** 额度快照；null 表示从未成功读过。 */
+      let quota = null
+      /** 当前档位；null 表示从未成功读过。 */
+      let plan = null
+      /** 进行中的读取；并发调用复用它。 */
+      let inFlight = null
+      const listeners = new Set()
+
+      /** 通知所有订阅者。 */
+      function notify() {
+        for (const listener of listeners) listener()
+      }
+
+      /**
+       * 读取一份新数据；并发调用复用同一次请求。
+       * @param ctx - 客户端上下文。
+       * @returns 读取完成时兑现。
+       */
+      function refresh(ctx) {
+        if (inFlight !== null) return inFlight
+        inFlight = (async () => {
+          try {
+            const [nextQuota, nextPlan] = await Promise.all([queryLimits(), readLimitPlan(ctx)])
+            // 失败时保留上一次成功的数据，避免额度因为一次网络抖动整块消失。
+            if (nextQuota !== null) quota = nextQuota
+            plan = nextPlan
+            notify()
+          } finally {
+            inFlight = null
+          }
+        })()
+        return inFlight
+      }
+
+      return {
+        /**
+         * 读取当前快照。
+         * @returns 额度与档位；`quota` 为 null 表示尚未加载。
+         */
+        get: () => ({ quota, plan }),
+        /**
+         * 订阅数据变化。
+         * @param listener - 数据更新时调用。
+         * @returns 取消订阅。
+         */
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+        /**
+         * 触发一次读取；并发调用合并为一次。
+         * @param ctx - 客户端上下文。
+         * @returns 读取完成时兑现。
+         */
+        refresh,
+      }
+    })()
+
+    /**
+     * 模型行标签读取额度与档位的 hook。
+     *
+     * 直接读模块级 store：数据已在内存时**首个渲染帧**就带额度，不会再闪一次
+     * 默认列表；仅在没有数据时触发一次共享读取。
+     * @param ctx - 客户端上下文。
+     * @returns 当期额度与档位快照。
+     */
+    function useLimits(ctx) {
+      const [snapshot, setSnapshot] = React.useState(limitsStore.get)
+      React.useEffect(() => {
+        const unsubscribe = limitsStore.subscribe(() => setSnapshot(limitsStore.get()))
+        // 首次挂载（尚无数据）才读；已有数据时直接复用，重开菜单不再请求。
+        if (limitsStore.get().quota === null) void limitsStore.refresh(ctx)
+        return unsubscribe
+      }, [])
+      return snapshot
+    }
+
     /**
      * 把排序方式翻译成本地化标签。
      * @param mode - 排序方式标识。
@@ -992,6 +1086,16 @@ window.__ModuleLoader__.load({
       /** 注册仅由本插件持有的 Models 卡片、用量悬浮窗与双语文案。 */
       apply(ctx) {
         ctx.effect(() => ctx.locale.register('opencodeGoLive', copy))
+        // 插件加载即预取一次：额度是只读的宿主快照，不访问上游。这样用户第一次
+        // 打开模型菜单时数据已在内存，不会先渲染一遍默认列表再刷新。
+        void limitsStore.refresh(ctx)
+        // 目录刷新会重建快照并换掉额度，必须跟着拓扑通知重取。
+        ctx.effect(() => ctx.remote.$on('llm/adapters-updated', () => { void limitsStore.refresh(ctx) }))
+        // 档位是配置项：写入后立刻重取，模型选择器与卡片同时跟随，无需等下次刷新。
+        ctx.effect(() => ctx.remote.$on('settings/document-updated', (ns) => {
+          if (ns === NS) void limitsStore.refresh(ctx)
+        }))
+
 
         /** 在卡片挂载期间读取目录；密钥始终只写入凭据服务。 */
         function LiveProviderCard({ t }) {
@@ -1012,7 +1116,7 @@ window.__ModuleLoader__.load({
           /** 瞬态提示（toast）：{ text, tone }，显示后自动消失。 */
           const [toast, setToast] = React.useState(null)
           /** 套餐额度与厂商归属：{ plans, limits, vendors }；为 null 时模型行显示横杠、不分组。 */
-          const [quota, setQuota] = React.useState(null)
+          const { quota } = useLimits(ctx)
 
           React.useEffect(() => {
             let active = true
@@ -1028,8 +1132,8 @@ window.__ModuleLoader__.load({
               }
             }
             void refresh()
-            // 额度与目录并行读取：kits 失败只影响那一列，不阻塞模型列表。
-            void queryLimits().then(next => { if (active) setQuota(next) }, () => { if (active) setQuota(null) })
+            // 额度与目录并行读取：额度读失败只影响那一列，不阻塞模型列表。
+            void limitsStore.refresh(ctx)
             const disposers = [
               ctx.remote.$on('settings/document-updated', (ns) => { if (ns === NS) void refresh() }),
               ctx.remote.$on('credentials/reference-updated', () => { void refresh() }),
@@ -1740,35 +1844,13 @@ window.__ModuleLoader__.load({
          * 不在显示目录里时不会调用插槽，因此无需处理空选择。
          */
         function LiveModelLabel({ provider, model, placement, resolveText, t }) {
-          const [plan, setPlan] = React.useState(DEFAULT_LIMIT_PLAN)
-          const [limits, setLimits] = React.useState(null)
-          React.useEffect(() => {
-            let active = true
-            let generation = 0
-            /** 后到的响应不得覆盖新读取的档位或额度。 */
-            async function loadPlan() {
-              const current = ++generation
-              const next = await readLimitPlan(ctx)
-              if (active && current === generation) setPlan(next)
-            }
-            /** 读取额度；失败按"没有额度"处理，界面回退为纯模型名。 */
-            async function loadLimits() {
-              const next = await queryLimits()
-              if (active) setLimits(next)
-            }
-            void loadPlan()
-            void loadLimits()
-            const disposers = [
-              ctx.remote.$on('settings/document-updated', (ns) => { if (ns === NS) void loadPlan() }),
-              // 目录刷新会重建快照并换掉额度：挂载一次不够，必须跟着拓扑通知重取。
-              ctx.remote.$on('llm/adapters-updated', () => { void loadLimits() }),
-            ]
-            return () => { active = false; generation++; for (const dispose of disposers) dispose() }
-          }, [])
+          // 额度与档位来自模块级 store：一次菜单打开只读一次，且重开时首帧即带数据。
+          const { quota, plan } = useLimits(ctx)
           return h(ModelLabel, {
             provider, model, placement, resolveText, t,
-            plan,
-            limits: limits === null ? undefined : limits.limits,
+            // 尚未加载时用默认档：此时也没有额度可显示，档位不影响渲染结果。
+            plan: plan === null ? DEFAULT_LIMIT_PLAN : plan,
+            limits: quota === null ? undefined : quota.limits,
           })
         }
 

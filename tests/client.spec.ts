@@ -307,7 +307,9 @@ test('客户端卡片仅在点击编辑后允许修改密钥并显示动态模�
 
   ref = 'CUSTOM_GO_KEY'
   models = [{ id: 'later-model', name: 'Later Model' }]
-  listeners.get('settings/document-updated')![0]!('llm-opencode-go-live')
+  // 宿主会通知全部订阅者；插件现在除卡片外还有一个全局的额度刷新订阅，
+  // 因此必须逐个触发，而不是只取第 0 个。
+  for (const listener of listeners.get('settings/document-updated') ?? []) listener('llm-opencode-go-live')
   await settle()
   tree = render()
   assert.ok(find(tree, node => node.type === 'li' && node.children?.includes('Later Model')),
@@ -1260,9 +1262,13 @@ test('展开面板可调整大小并受最小与最大尺寸限制，尺寸跨�
 test('刷新按钮只在请求进行中禁用，动画一结束即可再次点击', async () => {
   const clock = { now: Date.UTC(2026, 9, 12, 6, 0, 0) }
   let calls = 0
+  // 插件加载时会预取一次额度（只读宿主快照），那不是余额查询；这里只统计余额路由，
+  // 否则预取会让「挂载时查询一次」这条断言莫名变成两次。
+  const isBalanceRoute = (url: unknown) => String(url).includes('/balance')
   const overlay = await mountOverlay({
     clock,
-    response: async () => {
+    response: async (url?: unknown) => {
+      if (!isBalanceRoute(url)) return new Response('{}', { status: 200 })
       calls += 1
       return new Response(JSON.stringify({
         ok: true,
