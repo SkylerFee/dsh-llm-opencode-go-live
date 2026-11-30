@@ -586,3 +586,164 @@ test('卡片上的排序选择写入同一 namespace 的 sort 路径，并触发
   assert.equal(mount.mutations.length, 1, '一次切换只写一次配置')
 })
 
+
+
+test('模型行标签共享一份额度：一次打开菜单只发一次请求，且重开时首个渲染帧即带额度', async () => {
+  let registration: { id: string; factory: (require: (name: string) => unknown) => any } | undefined
+  const client = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+
+  // 统计额度路由的请求次数：这是本用例的核心断言。
+  let limitsCalls = 0
+  let settingsCalls = 0
+  // 配置里档位是 go-plus，额度必须包含这一档，否则界面按「该档无数据」降级为纯模型名。
+  const limitsBody = JSON.stringify({
+    ok: true,
+    checkedAt: new Date(0).toISOString(),
+    plans: ['go', 'go-plus', 'go-teams'],
+    limits: { 'model-0': { go: 15, 'go-plus': 60, 'go-teams': 20 } },
+    vendors: {},
+  })
+  const sandbox: Record<string, any> = {
+    window: {
+      innerWidth: 1280, innerHeight: 800,
+      localStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+      sessionStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+      requestAnimationFrame: (callback: () => void) => { callback(); return 1 },
+      matchMedia: () => ({ matches: false }),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    },
+    document: {
+      documentElement: { dataset: { platform: 'darwin' } },
+      body: { setAttribute: () => undefined, removeAttribute: () => undefined },
+    },
+    fetch: async (url: string) => {
+      if (String(url).includes('/limits')) {
+        limitsCalls += 1
+        return new Response(limitsBody, { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response('{}', { status: 200 })
+    },
+    Response, AbortController, setInterval, clearInterval, setTimeout, clearTimeout,
+  }
+  sandbox.window.__ModuleLoader__ = { load: (entry: typeof registration) => { registration = entry } }
+  runInNewContext(client, sandbox)
+
+  const hooks = new Map<string, { state: unknown[]; effects: { deps: unknown[]; dispose?: () => void }[] }>()
+  const pending: { run: () => () => void; slot: string; index: number; deps: unknown[] }[] = []
+  let cursor = 0
+  let currentSlot = 'root'
+  /** 取当前组件的 hook 槽位。 */
+  function slotOf(name: string) {
+    let slot = hooks.get(name)
+    if (slot === undefined) { slot = { state: [], effects: [] }; hooks.set(name, slot) }
+    return slot
+  }
+  const React = {
+    createElement: (type: unknown, props: Record<string, any> | null, ...children: unknown[]): any => {
+      if (typeof type === 'function') {
+        const savedSlot = currentSlot
+        const savedCursor = cursor
+        currentSlot = `${savedSlot}/${(type as Function).name || 'anon'}`
+        cursor = 0
+        try {
+          const childArgs = children.length === 0 ? undefined : children.length === 1 ? children[0] : children
+          return (type as Function)({ ...(props ?? {}), children: childArgs })
+        } finally {
+          currentSlot = savedSlot
+          cursor = savedCursor
+        }
+      }
+      return { type, props: props ?? {}, children }
+    },
+    useState(initial: unknown) {
+      const slot = slotOf(currentSlot)
+      const index = cursor++
+      if (!(index in slot.state)) slot.state[index] = typeof initial === 'function' ? (initial as () => unknown)() : initial
+      return [slot.state[index], (next: any) => { slot.state[index] = typeof next === 'function' ? next(slot.state[index]) : next }]
+    },
+    useEffect(run: () => () => void, deps: unknown[]) {
+      const slot = slotOf(currentSlot)
+      const index = cursor++
+      const previous = slot.effects[index]
+      if (previous === undefined || deps.some((value, position) => value !== previous.deps[position])) {
+        previous?.dispose?.()
+        pending.push({ run, slot: currentSlot, index, deps })
+      }
+    },
+  }
+  const extension = registration!.factory(() => React)
+  const components = new Map<string, (props: any) => Element>()
+  let dictionary: Record<string, string> = {}
+  const listeners = new Map<string, ((...args: any[]) => void)[]>()
+  const ctx = {
+    effect: (setup: () => () => void) => { setup() },
+    locale: { register: (_ns: string, copy: { zh: Record<string, string> }) => { dictionary = copy.zh; return () => {} } },
+    slots: {
+      inject: (_name: string, register: () => void) => { register() },
+      register: (meta: { name: string }, render: (props: any) => Element) => { components.set(meta.name, render) },
+    },
+    remote: {
+      settings: {
+        describe: async () => {
+          settingsCalls += 1
+          return { ok: true, value: { namespaces: [{ ns: 'llm-opencode-go-live', value: { apiKeyEnv: 'K', limitPlan: 'go-plus' }, revision: 2 }] } }
+        },
+      },
+      session: { modelCatalog: async () => ({ ok: true, value: { groups: [], failures: [] } }) },
+      credentials: { describe: async () => ({ ok: true, value: {} }) },
+      $on: (event: string, callback: (...args: any[]) => void) => {
+        listeners.set(event, [...listeners.get(event) ?? [], callback])
+        return () => { listeners.set(event, (listeners.get(event) ?? []).filter(item => item !== callback)) }
+      },
+    },
+  }
+  extension.apply(ctx)
+  // 插件加载时预取一次：这让首次打开菜单就有数据。
+  await settle()
+  assert.equal(limitsCalls, 1, '插件加载应预取一次额度')
+  assert.equal(settingsCalls, 1, '预取同时读取一次档位')
+
+  const label = components.get('conversation.input.model.label')!
+  assert.ok(label, '应注册模型标签插槽')
+  const props = (id: string) => ({
+    provider: { id: 'opencode-go-live', name: 'OpenCode Go (Live)' },
+    model: { id, name: `Model ${id}` },
+    placement: 'option', selected: false,
+    resolveText: (text: unknown) => String(text),
+    t: (key: string) => dictionary[key],
+  })
+  /** 渲染一个模型行；宿主每行都是独立组件实例。 */
+  function renderRow(id: string): Element {
+    currentSlot = 'root'
+    cursor = 0
+    const tree = label(props(id))
+    for (const next of pending.splice(0)) slotOf(next.slot).effects[next.index] = { deps: next.deps, dispose: next.run() }
+    return tree
+  }
+  /** 收集全部文本。 */
+  function textOf(node: unknown): string {
+    if (Array.isArray(node)) return node.map(textOf).join('')
+    if (typeof node === 'string') return node
+    if (typeof node !== 'object' || node === null) return ''
+    return textOf((node as Element).children)
+  }
+
+  // 一次菜单打开 = 36 个行实例重新挂载。修复前这里会是 36 次请求且首帧无额度。
+  const rows = Array.from({ length: 36 }, (_, index) => renderRow(`model-${index}`))
+  await settle()
+  assert.equal(limitsCalls, 1, '36 个模型行只应共享一次额度读取')
+  // 首帧即可见额度：数据来自模块级 store，不在组件局部 state 里等待。
+  // 档位来自配置（go-plus），因此额度取该档：同时验证共享读取没有丢掉档位。
+  assert.ok(textOf(renderRow('model-0')).includes('$60'), '首个渲染帧就应带额度')
+  assert.ok(textOf(rows[0]).includes('$60'), '首次挂载已有预取数据，不应先渲染无额度')
+
+  // 菜单关闭再打开：宿主卸载整个子树后重新挂载，不应再发请求。
+  const before = limitsCalls
+  for (let index = 0; index < 36; index += 1) renderRow(`model-${index}`)
+  await settle()
+  assert.equal(limitsCalls, before, '重开菜单不应重复请求')
+  // 且首个渲染帧直接带额度，不会先闪一次默认列表。
+  assert.ok(textOf(renderRow('model-0')).includes('$60'), '重开时首帧应带额度')
+})
+
