@@ -105,7 +105,19 @@ Expanded, the model list groups models by vendor — each group header shows the
 
 The card's **Model selector quota tier** picks which tier the session model selector shows: one of Go, Go Plus or Go Teams, **defaulting to Go**, written to the plugin's `limitPlan` config. It only affects the composer's model button and model rows; the Models page list still shows all three tiers. When the allowance for the chosen tier is unavailable the selector adds nothing and falls back to the bare model name.
 
+![The card's Model selector quota tier and Model list order selects with their explanatory lines](img/model-setting.png)
+
 The card's **Model list order** setting decides how models are ordered, written to the plugin's `sort` config: `name-asc` (name ascending, the default), `name-desc` (name descending), `quota-asc` (allowance low to high), and `quota-desc` (allowance high to low). Allowance ordering follows whichever tier **Model selector quota tier** currently selects, so changing the tier changes the order too; models with no data for that tier always sort last. Ordering applies only to this plugin's models — other providers keep their own order. Switching the setting triggers one catalog refresh so the new order takes effect immediately.
+
+In the session model menu every model name is followed by the chosen tier's allowance (the tier is Go and the order is allowance ascending below):
+
+![The session model menu with each model showing the chosen tier's monthly allowance](img/model-select.png)
+
+The composer's model button carries the same allowance, e.g. `DeepSeek V4.1 Flash 1017  $100/月`:
+
+![The composer model button showing the model name and the chosen tier's allowance](img/session-model.png)
+
+The allowance text sits right after the model name, and a narrow composer ellipsizes the name rather than the amount. Rows in the `/model` slash command do not go through this slot, so they show no allowance there.
 
 ## Usage overlay
 
@@ -206,6 +218,8 @@ llm-opencode-go-live:
     refreshRetryMinMs: 60000
     refreshRetryMaxMs: 600000
   showBalanceOverlay: true
+  limitPlan: go
+  sort: name-asc
 ```
 
 | Field | Default | Effect |
@@ -218,10 +232,10 @@ llm-opencode-go-live:
 | `catalog.refreshRetryMinMs` | `60000` | Wait before retrying after a failed refresh, in milliseconds; each consecutive failure doubles it. `0` retries immediately. |
 | `catalog.refreshRetryMaxMs` | `refreshIntervalMs` | Upper bound for that backoff, in milliseconds; defaults to the regular interval so a failure is never retried less often than the schedule. |
 | `showBalanceOverlay` | `true` | Whether the usage overlay is shown; the Models card switch reads and writes it, and the host runtime never consumes it. |
-| `limitPlan` | `go` | Which allowance tier the session model selector shows: one of `go`, `go-plus`, `go-teams`. The Models card select reads and writes it, and the host runtime never consumes it. An unknown tier fails config resolution instead of silently falling back. |
+| `limitPlan` | `go` | Which allowance tier the session model selector shows: one of `go`, `go-plus`, `go-teams`. The Models card select reads and writes it. The host runtime reads it too: `quota-*` ordering ranks by this tier's allowance. An unknown tier fails config resolution instead of silently falling back. |
 | `sort` | `name-asc` | Model list order: `name-asc`, `name-desc`, `quota-asc`, or `quota-desc`. The Models card select reads and writes it; ordering is applied to the snapshot during a catalog refresh, so it reaches the session selector, the Models card, and the `/model` popup alike. An unknown value fails config resolution. |
 
-The catalog fields belong to plugin config; the plugin's Models card edits the API key, toggles the usage overlay, and can refresh the model catalog on demand. A refresh first tries to restore the snapshot; a failed refresh retains the most recent successful catalog. The API key is never written to the catalog snapshot.
+The catalog fields belong to plugin config; the plugin's Models card edits the API key, toggles the usage overlay, picks the allowance tier and the order, and can refresh the model catalog on demand. A refresh first tries to restore the snapshot; a failed refresh retains the most recent successful catalog. The API key is never written to the catalog snapshot.
 
 ## Troubleshooting
 

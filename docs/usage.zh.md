@@ -105,7 +105,19 @@ node "$DSH_CLI" plugin --profile desktop add @skylerfee/dsh-llm-opencode-go-live
 
 卡片中的**模型选择器额度档位**决定会话页模型选择器显示哪一档：单选 Go / Go Plus / Go Teams，**默认 Go**，写入插件配置 `limitPlan`。该设置只影响会话页的模型按钮与模型行，Models 页的模型列表仍并列显示三档；选择器里的额度取不到时不追加任何内容，回退为纯模型名。
 
+![卡片上的「模型选择器额度档位」与「模型列表排序」两个下拉框，以及各自的说明文字](img/model-setting.png)
+
 卡片中的**模型列表排序**决定模型的显示顺序，写入插件配置 `sort`：`name-asc`（名称正序，默认）、`name-desc`（名称倒序）、`quota-asc`（额度低到高）、`quota-desc`（额度高到低）。额度排序跟随**模型选择器额度档位**当前那一档，换档位后顺序也会跟着变；该档没有数据的模型始终排在最后。排序只作用于本插件的模型，其他供应商的顺序不受影响。切换排序后会立即请求一次目录刷新，新顺序马上生效。
+
+会话页的模型菜单里，每个模型名后都会带上所选档位的额度（下图档位为 Go，排序为额度正序）：
+
+![会话页模型菜单：每个模型后显示所选档位的月度额度](img/model-select.png)
+
+输入框的模型按钮也会带同一份额度，形如 `DeepSeek V4.1 Flash 1017  $100/月`：
+
+![输入框的模型按钮显示模型名与所选档位额度](img/session-model.png)
+
+额度文本紧跟在模型名之后，窄窗口下先截断模型名而不是金额。`/model` 斜杠命令的行不走这个插槽，因此那里不显示额度。
 
 ## 用量悬浮窗
 
@@ -206,6 +218,8 @@ llm-opencode-go-live:
     refreshRetryMinMs: 60000
     refreshRetryMaxMs: 600000
   showBalanceOverlay: true
+  limitPlan: go
+  sort: name-asc
 ```
 
 | 字段 | 默认值 | 作用 |
@@ -218,10 +232,10 @@ llm-opencode-go-live:
 | `catalog.refreshRetryMinMs` | `60000` | 刷新失败后首次重试的等待，单位毫秒；每次连续失败翻倍。`0` 表示立即重试。 |
 | `catalog.refreshRetryMaxMs` | `refreshIntervalMs` | 该退避的等待上限，单位毫秒；默认等于常规间隔，避免失败后反而比定时刷新更少尝试。 |
 | `showBalanceOverlay` | `true` | 是否显示用量悬浮窗；由 Models 卡片内的开关读写，Host 运行时不读取该值。 |
-| `limitPlan` | `go` | 会话页模型选择器显示哪一档额度，取值只能是 `go`、`go-plus`、`go-teams`；由 Models 卡片内的选择框读写，Host 运行时不读取该值。未知档位会让配置解析失败而不是静默回退。 |
+| `limitPlan` | `go` | 会话页模型选择器显示哪一档额度，取值只能是 `go`、`go-plus`、`go-teams`；由 Models 卡片内的选择框读写。Host 运行时也读取它：`quota-*` 排序以这一档的额度为准。未知档位会让配置解析失败而不是静默回退。 |
 | `sort` | `name-asc` | 模型列表排序：`name-asc`／`name-desc`／`quota-asc`／`quota-desc`；由 Models 卡片内的选择框读写，排序在目录刷新时作用于快照，因此对会话页选择器、Models 卡片与 `/model` 弹窗同时生效。未知取值会让配置解析失败。 |
 
-目录字段由插件配置管理，插件的 Models 卡片编辑 API Key、切换用量悬浮窗开关，并可主动刷新模型目录。刷新开始前会尝试恢复快照；刷新失败保留最近一次成功目录。API Key 不会写入目录快照。
+目录字段由插件配置管理，插件的 Models 卡片编辑 API Key、切换用量悬浮窗开关、选择额度档位与排序方式，并可主动刷新模型目录。刷新开始前会尝试恢复快照；刷新失败保留最近一次成功目录。API Key 不会写入目录快照。
 
 ## 排查
 

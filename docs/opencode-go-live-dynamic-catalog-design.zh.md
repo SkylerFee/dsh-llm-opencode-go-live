@@ -12,18 +12,23 @@ flowchart LR
     B --> C[transform.ts 校验与转换]
     P[policy.ts 已知模型策略] --> C
     C --> D[index.ts 目录运行时]
+    S[sort.ts 排序策略] --> D
     D <--> E[store.ts JSON 或内存快照]
     D --> F[provider.ts 动态 PiAiAdapter]
     F --> G[DSH llm 注册表]
     G --> H[模型选择器]
     L[插件 client.js] --> M[Models 页 footer 插槽]
     M --> N[供应商卡片与动态模型列表]
+    L --> O[会话页模型标签插槽]
+    O --> Q[模型按钮与模型行的额度标签]
+    D --> R[GET limits 只读路由]
+    R --> O
     I[DSH 凭据服务] --> F
     F --> J[pi-ai OpenCode Go 传输]
     J --> K[OpenCode Go API]
 ```
 
-插件只注册 `opencode-go-live` 路由。DSH 内置的 `opencode-go` 路由及其静态模型目录由原有插件管理；切换到它需要用户显式选模型。`ctx.llm.registerAdapter()` 提供实际模型与调用能力；插件自己的 `client.js` 通过 DSH 已有的 `settings.models.footer` 插槽绘制供应商卡片，并从会话模型目录读取当前模型。插件卸载后客户端入口随之移除；未安装时主库的 Models 页保持原样。路由在目录暖机前注册，因此目录不可用时供应商仍可出现。
+插件只注册 `opencode-go-live` 路由。DSH 内置的 `opencode-go` 路由及其静态模型目录由原有插件管理；切换到它需要用户显式选模型。`ctx.llm.registerAdapter()` 提供实际模型与调用能力；插件自己的 `client.js` 通过 DSH 已有的 `settings.models.footer` 插槽绘制供应商卡片、通过 `conversation.input.model.label` 插槽贡献会话页模型选择器的额度标签，并从会话模型目录读取当前模型。插件卸载后客户端入口随之移除；未安装时主库的 Models 页保持原样。路由在目录暖机前注册，因此目录不可用时供应商仍可出现。
 
 | 文件 | 职责 |
 | --- | --- |
@@ -35,9 +40,10 @@ flowchart LR
 | `src/diff.ts` | 比较前后两份目录，产出新增、更新和移除的模型。 |
 | `src/limits.ts` | 从官方 inference 明细表读取各模型的套餐额度，随快照发布供界面展示。 |
 | `src/vendor.ts` | 从 `canonical_model_id` 前缀推导厂商归属，供界面分组。 |
+| `src/sort.ts` | 模型列表排序策略（名称/额度、正序/倒序）与配置取值校验。 |
 | `src/provider.ts` | 复用 `PiAiAdapter` 和 pi-ai OpenCode Go 传输，将会话 ID 传给上游。 |
 | `src/index.ts` | 注册 Cordis 插件、模型路由、刷新任务、主动刷新路由和凭据解析。 |
-| `client.js` | 由插件分发的浏览器入口；在 Models 插槽中提供按需展开的密钥编辑、带瞬态结果提示的主动刷新和模型列表。 |
+| `client.js` | 由插件分发的浏览器入口；在 Models 插槽中提供按需展开的密钥编辑、带瞬态结果提示的主动刷新和模型列表，并贡献会话页模型选择器的额度标签。 |
 
 ## 目录生命周期
 
@@ -91,7 +97,7 @@ Models.dev 的 `opencode-go` 目录决定模型是否属于 live 路由。已知
 
 额度是纯展示增强，与模型可用性完全解耦：抓取失败、字段改名或端点下线时，刷新照常发布模型目录，快照不带 `limits`，界面那一行显示横杠。`null` 表示该档不计量（免费模型），显示 `∞`；某档缺失同样显示横杠。额度随目录刷新一起更新，不单独发起请求。
 
-会话页模型选择器（宿主 `conversation.input.model.label` 内联插槽）只显示**单档**：档位由插件配置 `limitPlan` 决定（`go` / `go-plus` / `go-teams`，默认 `go`），由 Models 卡片的单选控件读写。触发器宽度上限只有 360px，三档并列（约 170px）必然截断，因此这里不做三档对照——那是 Models 页模型列表的职责。插槽贡献会取代宿主内置的「名称 + 角标」渲染，所以本插件对其他供应商的模型复刻同一渲染；名称可收缩、额度和角标不收缩，窄窗口先截断名称。取不到该档额度时不追加内容，回退为纯模型名。``/model`` 斜杠命令的行走命令弹窗自己的渲染 API，不受该插槽影响。
+会话页模型选择器（宿主 `conversation.input.model.label` 内联插槽）只显示**单档**：档位由插件配置 `limitPlan` 决定（`go` / `go-plus` / `go-teams`，默认 `go`），由 Models 卡片的单选控件读写。触发器宽度上限只有 360px，三档并列（约 170px）必然截断，因此这里不做三档对照——那是 Models 页模型列表的职责。插槽贡献会取代宿主内置的「名称 + 角标」渲染，所以本插件对其他供应商的模型复刻同一渲染；名称可收缩、额度和角标不收缩，窄窗口先截断名称。取不到该档额度时不追加内容，回退为纯模型名。`/model` 斜杠命令的行**不显示额度**：它走命令弹窗自己的渲染 API（`popupSelect`），不受该插槽影响。
 
 模型列表按厂商分组展示。厂商取自 models.dev 的 `canonical_model_id` 前缀（如 `moonshotai/kimi-k3`），内部代号经 `src/vendor.ts` 映射为可读名（`moonshotai` → Moonshot、`zhipuai` → Z.ai）。分组只影响展示：模型成员资格仍由远端目录决定，组内顺序由配置 `sort` 决定，分组之间按模型数降序排列，无归属的模型归入「其他」并排在最后。排序在 `src/index.ts` 的刷新流程里一次完成（按额度排序需要额度表，只有那里同时握有目录与额度），因此会话页模型选择器、Models 卡片列表与 `/model` 弹窗共用同一份快照顺序；它只作用于 `opencode-go-live` 自己的模型，其他供应商的顺序不受影响。详见下文[模型排序](#模型排序)。缺少 `canonical_model_id` 的模型照常进入目录，只是不参与分组。
 
@@ -111,6 +117,8 @@ Models.dev 的 `opencode-go` 目录决定模型是否属于 live 路由。已知
 排序发生在 `src/index.ts` 的刷新流程里，不是 `src/transform.ts`：按额度排序需要额度表，而额度与目录是同一轮刷新里分别抓取的，只有运行时同时握有两者。快照顺序就是所有界面看到的顺序，因此会话页模型选择器、Models 卡片列表与 `/model` 弹窗自动一致。
 
 排序只作用于 `opencode-go-live` 自己的模型，其他供应商走各自的适配器，顺序不受影响。排序配置非法时 `resolveConfig` 明确拒绝；读取时抛错则回退到 `name-asc`，不让一次配置异常连带丢掉整份目录。
+
+注意 `sort` **不决定分组顺序**：Models 卡片里厂商分组之间仍按模型数降序排列（无归属的「其他」排最后），`sort` 只决定每个分组**内部**的模型顺序。会话页模型选择器按 provider 分组，同样只在组内体现 `sort`。
 
 ## 凭据与请求
 

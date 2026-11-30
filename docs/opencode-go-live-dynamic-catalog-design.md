@@ -12,18 +12,23 @@ flowchart LR
     B --> C[transform.ts validate and convert]
     P[policy.ts known model policies] --> C
     C --> D[index.ts catalog runtime]
+    S[sort.ts ordering policy] --> D
     D <--> E[store.ts JSON or in-memory snapshot]
     D --> F[provider.ts dynamic PiAiAdapter]
     F --> G[DSH llm registry]
     G --> H[model picker]
     L[plugin client.js] --> M[Models page footer slot]
     M --> N[provider card and live model list]
+    L --> O[session model label slot]
+    O --> Q[allowance label on button and rows]
+    D --> R[GET limits read-only route]
+    R --> O
     I[DSH credentials service] --> F
     F --> J[pi-ai OpenCode Go transport]
     J --> K[OpenCode Go API]
 ```
 
-The plugin registers only the `opencode-go-live` route. The built-in DSH `opencode-go` route and its static model catalog stay with the original plugin; switching to it requires the user to pick a model explicitly. `ctx.llm.registerAdapter()` supplies the actual models and the call capability; the plugin's own `client.js` draws the provider card through the existing DSH `settings.models.footer` slot and reads the current models from the session model catalog. Uninstalling the plugin removes the client entry with it; when it is not installed, the Models page of the main repository is unchanged. The route is registered before the catalog warms up, so the provider can appear even when the catalog is unavailable.
+The plugin registers only the `opencode-go-live` route. The built-in DSH `opencode-go` route and its static model catalog stay with the original plugin; switching to it requires the user to pick a model explicitly. `ctx.llm.registerAdapter()` supplies the actual models and the call capability; the plugin's own `client.js` draws the provider card through the existing DSH `settings.models.footer` slot, contributes the session selector's allowance label through `conversation.input.model.label`, and reads the current models from the session model catalog. Uninstalling the plugin removes the client entry with it; when it is not installed, the Models page of the main repository is unchanged. The route is registered before the catalog warms up, so the provider can appear even when the catalog is unavailable.
 
 | File | Responsibility |
 | --- | --- |
@@ -35,9 +40,10 @@ The plugin registers only the `opencode-go-live` route. The built-in DSH `openco
 | `src/diff.ts` | Compare the previous and next catalogs to report added, updated, and removed models. |
 | `src/limits.ts` | Read per-model plan allowances from the official inference listing and publish them with the snapshot for display. |
 | `src/vendor.ts` | Derive each model's vendor from the `canonical_model_id` prefix for grouping in the UI. |
+| `src/sort.ts` | Model list ordering policy (name or allowance, either direction) and its config-value validation. |
 | `src/provider.ts` | Reuse `PiAiAdapter` and the pi-ai OpenCode Go transport, passing the session id upstream. |
 | `src/index.ts` | Register the Cordis plugin, the model route, the refresh jobs, the manual refresh route, and credential resolution. |
-| `client.js` | The browser entry distributed by the plugin; it provides on-demand key editing, a manual catalog refresh with a transient result notice, and the model list in the Models slot. |
+| `client.js` | The browser entry distributed by the plugin; it provides on-demand key editing, a manual catalog refresh with a transient result notice, and the model list in the Models slot, and contributes the session selector's allowance label. |
 
 ## Catalog lifecycle
 
@@ -91,7 +97,7 @@ The model list shows each model's monthly allowance for all three official tiers
 
 Allowances are a display-only enhancement, fully decoupled from model availability: if the fetch fails, a field is renamed, or the endpoint disappears, the refresh still publishes the catalog, the snapshot carries no `limits`, and the row shows a dash. `null` means the tier is unmetered (free models) and renders as `∞`; a missing tier also renders as a dash. Allowances update with the catalog refresh and never trigger a request of their own.
 
-The session model selector (the host's `conversation.input.model.label` inline slot) shows a **single tier** only: the plugin's `limitPlan` config chooses it (`go` / `go-plus` / `go-teams`, default `go`) and the Models card's radio-style select reads and writes it. The trigger is capped at 360px, so three tiers side by side (about 170px) are guaranteed to truncate; comparing tiers stays the job of the Models page list. A slot contribution replaces the host's built-in name-plus-badge rendering, so this plugin reproduces that rendering for every other provider's models; the name may shrink while the allowance and badge do not, so a narrow composer ellipsizes the name first. When the chosen tier has no allowance nothing is appended and the label falls back to the bare model name. Rows in the `/model` slash command go through the command popup's own rendering API and are unaffected by this slot.
+The session model selector (the host's `conversation.input.model.label` inline slot) shows a **single tier** only: the plugin's `limitPlan` config chooses it (`go` / `go-plus` / `go-teams`, default `go`) and the Models card's radio-style select reads and writes it. The trigger is capped at 360px, so three tiers side by side (about 170px) are guaranteed to truncate; comparing tiers stays the job of the Models page list. A slot contribution replaces the host's built-in name-plus-badge rendering, so this plugin reproduces that rendering for every other provider's models; the name may shrink while the allowance and badge do not, so a narrow composer ellipsizes the name first. When the chosen tier has no allowance nothing is appended and the label falls back to the bare model name. Rows in the `/model` slash command do **not** show an allowance: they go through the command popup's own rendering API (`popupSelect`) and are unaffected by this slot.
 
 The model list groups models by vendor. The vendor comes from the `canonical_model_id` prefix in models.dev (for example `moonshotai/kimi-k3`), with the internal code mapped to a readable name by `src/vendor.ts` (`moonshotai` → Moonshot, `zhipuai` → Z.ai). Grouping affects display only: the remote catalog remains the authority for which models exist, order inside a group comes from the `sort` config, groups are ordered by model count, and models without a vendor fall into "Other" at the end. The ordering runs once in the `src/index.ts` refresh pipeline (allowance ordering needs the limits table, which only that path holds together with the catalog), so the session model selector, the Models card list and the `/model` popup share one snapshot order; it applies only to `opencode-go-live`'s own models and leaves every other provider's order untouched. See [Model ordering](#model-ordering). A model without `canonical_model_id` still enters the catalog, it just does not participate in grouping.
 
@@ -111,6 +117,8 @@ The model list order comes from the `sort` config, one of four values:
 The ordering runs in the `src/index.ts` refresh pipeline rather than `src/transform.ts`: allowance ordering needs the limits table, and the limits are fetched separately from the catalog within one refresh, so only the runtime holds both. The snapshot order is what every surface sees, which keeps the session model selector, the Models card list and the `/model` popup consistent without extra work.
 
 Ordering applies only to `opencode-go-live`'s own models; every other provider runs through its own adapter and keeps its order. An invalid `sort` value fails config resolution, and a reader that throws falls back to `name-asc` rather than taking the whole catalog down.
+
+Note that `sort` does **not** order the groups: vendor groups in the Models card still go by model count descending (with "Other" last), and `sort` only orders the models **inside** each group. The session model selector groups by provider too, so the same holds there.
 
 ## Credentials and requests
 

@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 [![CI](https://github.com/SkylerFee/dsh-llm-opencode-go-live/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SkylerFee/dsh-llm-opencode-go-live/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Node: >=22.19](https://img.shields.io/badge/Node-%3E%3D22.19-brightgreen.svg)](https://nodejs.org) [![Release: v0.4.0](https://img.shields.io/badge/release-v0.4.0-orange.svg)](https://github.com/SkylerFee/dsh-llm-opencode-go-live/releases) [![npm downloads](https://img.shields.io/npm/dt/@skylerfee/dsh-llm-opencode-go-live.svg?label=npm%20downloads)](https://www.npmjs.com/package/@skylerfee/dsh-llm-opencode-go-live) [![Listed on dsh-plugin.org](https://dsh-plugin.org/badges/listed.svg)](https://dsh-plugin.org/plugins/skylerfee/dsh-llm-opencode-go-live) [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
 
-An OpenCode Go live model catalog plugin for DeepSeek Harness. It reads the `opencode-go` catalog from Models.dev, registers the separate `opencode-go-live` route, contributes its own Models settings card, and uses pi-ai for model requests. The model list shows each model's monthly equivalent allowance for Go, Go Plus and Go Teams. The card can refresh the catalog on demand and reports the added, updated, and removed model counts in a transient notice. The built-in `opencode-go` route remains available. A switch in that card renders the OpenCode Go subscription usage in a frame-wide floating panel.
+An OpenCode Go live model catalog plugin for DeepSeek Harness. It reads the `opencode-go` catalog from Models.dev, registers the separate `opencode-go-live` route, contributes its own Models settings card, and uses pi-ai for model requests. The model list shows each model's monthly equivalent allowance for Go, Go Plus and Go Teams, and can be ordered by name or allowance in either direction. The card can refresh the catalog on demand and reports the added, updated, and removed model counts in a transient notice. The session model selector shows the selected tier's allowance beside each model. The built-in `opencode-go` route remains available. A switch in that card renders the OpenCode Go subscription usage in a frame-wide floating panel.
 
 ## Quick Start
 
@@ -47,6 +47,16 @@ Refreshing the catalog on demand — click **Refresh model list** next to the mo
 The model list is grouped by vendor and shows each model's monthly allowance for Go, Go Plus and Go Teams; free models show `∞`:
 
 ![The model list grouped by vendor with per-model monthly allowances](docs/img/model-list.png)
+
+Two selects on the card: **Model selector quota tier** picks which tier the session model selector shows, and **Model list order** orders the list by name or allowance in either direction.
+
+![The card's quota tier and model list order selects](docs/img/model-setting.png)
+
+The session model menu and the composer's model button both carry the chosen tier's allowance:
+
+![The session model menu with each model showing the chosen tier's allowance](docs/img/model-select.png)
+
+![The composer model button showing the model name and its allowance](docs/img/session-model.png)
 
 ## Documentation
 

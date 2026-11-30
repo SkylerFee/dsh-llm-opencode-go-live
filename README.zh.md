@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/SkylerFee/dsh-llm-opencode-go-live/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SkylerFee/dsh-llm-opencode-go-live/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Node: >=22.19](https://img.shields.io/badge/Node-%3E%3D22.19-brightgreen.svg)](https://nodejs.org) [![Release: v0.4.0](https://img.shields.io/badge/release-v0.4.0-orange.svg)](https://github.com/SkylerFee/dsh-llm-opencode-go-live/releases) [![npm downloads](https://img.shields.io/npm/dt/@skylerfee/dsh-llm-opencode-go-live.svg?label=npm%20downloads)](https://www.npmjs.com/package/@skylerfee/dsh-llm-opencode-go-live) [![Listed on dsh-plugin.org](https://dsh-plugin.org/badges/listed.svg)](https://dsh-plugin.org/plugins/skylerfee/dsh-llm-opencode-go-live) [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
 
-DeepSeek Harness 的 OpenCode Go 动态模型目录插件。它从 Models.dev 更新 `opencode-go` 模型列表，注册独立的 `opencode-go-live` 路由，并由插件自己的浏览器入口在 Models 页显示供应商、密钥和动态模型；复用 pi-ai 处理模型请求；内置 `opencode-go` 路由不受影响。模型列表按 Go / Go Plus / Go Teams 三档显示每个模型的月度等值额度。卡片可以按需主动刷新目录，并用瞬态提示给出新增、更新、移除的模型数量。供应商卡片内的开关可以在帧级悬浮层显示 OpenCode Go 订阅用量。
+DeepSeek Harness 的 OpenCode Go 动态模型目录插件。它从 Models.dev 更新 `opencode-go` 模型列表，注册独立的 `opencode-go-live` 路由，并由插件自己的浏览器入口在 Models 页显示供应商、密钥和动态模型；复用 pi-ai 处理模型请求；内置 `opencode-go` 路由不受影响。模型列表按 Go / Go Plus / Go Teams 三档显示每个模型的月度等值额度，并支持按名称或额度正序/倒序排列。卡片可以按需主动刷新目录，并用瞬态提示给出新增、更新、移除的模型数量。会话页的模型选择器会按所选档位显示单个模型的额度。供应商卡片内的开关可以在帧级悬浮层显示 OpenCode Go 订阅用量。
 
 ## 快速开始
 
@@ -47,6 +47,16 @@ dsh plugin --profile web add @skylerfee/dsh-llm-opencode-go-live
 模型列表按厂商分组，每个模型显示 Go / Go Plus / Go Teams 三档月度等值额度；免费模型显示 `∞`：
 
 ![模型列表按厂商分组并显示三档月度额度](docs/img/model-list.png)
+
+卡片上的**模型选择器额度档位**与**模型列表排序**两个下拉框：前者决定会话页选择器显示哪一档额度，后者决定模型列表按名称或额度、正序或倒序排列。
+
+![卡片上的额度档位与模型列表排序下拉框](docs/img/model-setting.png)
+
+会话页的模型菜单与输入框模型按钮都会带上所选档位的额度：
+
+![会话页模型菜单中每个模型显示所选档位额度](docs/img/model-select.png)
+
+![输入框的模型按钮显示模型名与额度](docs/img/session-model.png)
 
 ## 文档
 
