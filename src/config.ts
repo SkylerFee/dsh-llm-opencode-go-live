@@ -3,6 +3,11 @@ import type { Volatile } from '@deepseek-ai/cordis'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
 import z from '@deepseek-ai/schemastery'
+import { LIMIT_PLANS } from './limits.js'
+import type { LimitPlan } from './limits.js'
+
+/** 会话页模型选择器默认展示的额度档位。 */
+const DEFAULT_LIMIT_PLAN: LimitPlan = 'go'
 
 /** OpenCode Go 动态目录插件的配置。 */
 export interface Config {
@@ -15,6 +20,11 @@ export interface Config {
    * 仅客户端消费：Host 运行时不读取该值，只把它作为 volatile 字段暴露给供应商卡片编辑。
    */
   showBalanceOverlay?: Volatile<boolean>
+  /**
+   * 会话页模型选择器展示哪一档套餐额度。
+   * 仅客户端消费：Host 运行时不读取该值；单选，默认 Go。
+   */
+  limitPlan?: Volatile<LimitPlan>
 }
 
 /**
@@ -33,6 +43,8 @@ export const Config = z.object({
     refreshRetryMinMs: z.number().step(1).min(0).max(Number.MAX_SAFE_INTEGER),
   }),
   showBalanceOverlay: z.boolean().default(true).volatile(),
+  // 单选：会话页模型选择器同时只显示一档，避免 trigger 被三档文本挤爆。
+  limitPlan: z.union(LIMIT_PLANS).default(DEFAULT_LIMIT_PLAN).volatile(),
 })
 
 /** 目录刷新配置。 */
@@ -74,6 +86,8 @@ export interface ResolvedConfig {
   }
   /** 余额悬浮面板的展示意图；客户端读取，Host 不消费。 */
   showBalanceOverlay: boolean
+  /** 会话页模型选择器展示的额度档位；客户端读取，Host 不消费。 */
+  limitPlan: LimitPlan
 }
 
 const DEFAULTS: ResolvedConfig['catalog'] = {
@@ -88,6 +102,15 @@ const DEFAULT_SHOW_BALANCE_OVERLAY = true
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * 判断输入是否为已知额度档位。
+ * @param value - 待校验值。
+ * @returns 属于 `LIMIT_PLANS` 闭集时为 true。
+ */
+function isLimitPlan(value: unknown): value is LimitPlan {
+  return typeof value === 'string' && (LIMIT_PLANS as readonly string[]).includes(value)
 }
 
 function nonNegativeSafeInteger(value: unknown, field: string): number {
@@ -133,6 +156,11 @@ export function resolveConfig(input: unknown): ResolvedConfig {
   if (typeof showBalanceOverlay !== 'boolean') {
     throw new TypeError('llm-opencode-go-live: showBalanceOverlay must be boolean')
   }
+  const limitPlan = input.limitPlan === undefined ? DEFAULT_LIMIT_PLAN : input.limitPlan
+  // 档位是闭集：写错档位名会让整个配置不可用，因此在这里明确拒绝而不是静默回退到默认档。
+  if (!isLimitPlan(limitPlan)) {
+    throw new TypeError(`llm-opencode-go-live: limitPlan must be one of ${LIMIT_PLANS.join(', ')}`)
+  }
   const resolved: ResolvedConfig = {
     apiKeyEnv,
     catalog: {
@@ -146,10 +174,12 @@ export function resolveConfig(input: unknown): ResolvedConfig {
       refreshRetryMaxMs,
     },
     showBalanceOverlay,
+    limitPlan,
   }
   return Object.freeze({
     apiKeyEnv: resolved.apiKeyEnv,
     catalog: Object.freeze(resolved.catalog),
     showBalanceOverlay,
+    limitPlan,
   })
 }

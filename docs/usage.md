@@ -103,6 +103,8 @@ Expanded, the model list groups models by vendor — each group header shows the
 
 ![The model list grouped by vendor with per-model allowances for all three tiers; free models show ∞](img/model-list.png)
 
+The card's **Model selector quota tier** picks which tier the session model selector shows: one of Go, Go Plus or Go Teams, **defaulting to Go**, written to the plugin's `limitPlan` config. It only affects the composer's model button and model rows; the Models page list still shows all three tiers. When the allowance for the chosen tier is unavailable the selector adds nothing and falls back to the bare model name.
+
 ## Usage overlay
 
 The card's **Show usage overlay** switch controls the bottom-right usage control. It writes the plugin's `showBalanceOverlay` config, whose **default is on**, so a fresh install shows the control and the choice survives a profile restart. When the host cannot report the field (for example before any config write), it counts as on as well.
@@ -214,6 +216,7 @@ llm-opencode-go-live:
 | `catalog.refreshRetryMinMs` | `60000` | Wait before retrying after a failed refresh, in milliseconds; each consecutive failure doubles it. `0` retries immediately. |
 | `catalog.refreshRetryMaxMs` | `refreshIntervalMs` | Upper bound for that backoff, in milliseconds; defaults to the regular interval so a failure is never retried less often than the schedule. |
 | `showBalanceOverlay` | `true` | Whether the usage overlay is shown; the Models card switch reads and writes it, and the host runtime never consumes it. |
+| `limitPlan` | `go` | Which allowance tier the session model selector shows: one of `go`, `go-plus`, `go-teams`. The Models card select reads and writes it, and the host runtime never consumes it. An unknown tier fails config resolution instead of silently falling back. |
 
 The catalog fields belong to plugin config; the plugin's Models card edits the API key, toggles the usage overlay, and can refresh the model catalog on demand. A refresh first tries to restore the snapshot; a failed refresh retains the most recent successful catalog. The API key is never written to the catalog snapshot.
 

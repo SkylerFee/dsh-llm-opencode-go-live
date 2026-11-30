@@ -103,6 +103,8 @@ node "$DSH_CLI" plugin --profile desktop add @skylerfee/dsh-llm-opencode-go-live
 
 ![模型列表按厂商分组，每行显示三档月度额度；免费模型显示 ∞](img/model-list.png)
 
+卡片中的**模型选择器额度档位**决定会话页模型选择器显示哪一档：单选 Go / Go Plus / Go Teams，**默认 Go**，写入插件配置 `limitPlan`。该设置只影响会话页的模型按钮与模型行，Models 页的模型列表仍并列显示三档；选择器里的额度取不到时不追加任何内容，回退为纯模型名。
+
 ## 用量悬浮窗
 
 卡片中的**显示用量悬浮窗**开关控制右下角的用量控件。该开关写入插件配置 `showBalanceOverlay`，**未配置时的默认值是开启**，因此新装即显示，重启 profile 后保持。若宿主读取不到该字段（例如尚未写入过配置），同样按开启处理。
@@ -214,6 +216,7 @@ llm-opencode-go-live:
 | `catalog.refreshRetryMinMs` | `60000` | 刷新失败后首次重试的等待，单位毫秒；每次连续失败翻倍。`0` 表示立即重试。 |
 | `catalog.refreshRetryMaxMs` | `refreshIntervalMs` | 该退避的等待上限，单位毫秒；默认等于常规间隔，避免失败后反而比定时刷新更少尝试。 |
 | `showBalanceOverlay` | `true` | 是否显示用量悬浮窗；由 Models 卡片内的开关读写，Host 运行时不读取该值。 |
+| `limitPlan` | `go` | 会话页模型选择器显示哪一档额度，取值只能是 `go`、`go-plus`、`go-teams`；由 Models 卡片内的选择框读写，Host 运行时不读取该值。未知档位会让配置解析失败而不是静默回退。 |
 
 目录字段由插件配置管理，插件的 Models 卡片编辑 API Key、切换用量悬浮窗开关，并可主动刷新模型目录。刷新开始前会尝试恢复快照；刷新失败保留最近一次成功目录。API Key 不会写入目录快照。
 

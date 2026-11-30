@@ -48,10 +48,13 @@ async function mountCard(
   dictionary: Record<string, string>
   calls: FetchCall[]
   slots: string[]
+  /** 卡片对设置服务发起的写入记录。 */
+  mutations: { ns: string; ops: unknown[]; revision: unknown }[]
 }> {
   let registration: { id: string; factory: (require: (name: string) => unknown) => any } | undefined
   const client = await readFile(new URL('../client.js', import.meta.url), 'utf8')
   const calls: FetchCall[] = []
+  const mutations: { ns: string; ops: unknown[]; revision: unknown }[] = []
   const sandbox: Record<string, any> = {
     window: {
       innerWidth: 1280,
@@ -141,6 +144,10 @@ async function mountCard(
             }],
           },
         }),
+        mutate: async (ns: string, ops: unknown[], revision: unknown) => {
+          mutations.push({ ns, ops, revision })
+          return { ok: true, value: { ns, value: {} } }
+        },
       },
       session: {
         modelCatalog: async () => ({
@@ -155,7 +162,7 @@ async function mountCard(
     },
   }
   extension.apply(ctx)
-  assert.deepEqual(slots, ['settings.models.footer', 'shell.overlay'])
+  assert.deepEqual(slots, ['conversation.input.model.label', 'settings.models.footer', 'shell.overlay'])
   const component = components.get('settings.models.footer')
   assert.ok(component, '应注册模型提供商卡片')
 
@@ -170,7 +177,7 @@ async function mountCard(
   }
   render()
   await settle()
-  return { render, dictionary, calls, slots }
+  return { render, dictionary, calls, slots, mutations }
 }
 
 test('模型提供商卡片提供刷新按钮，点击后以 POST 调用主动刷新路由', async () => {
@@ -335,4 +342,216 @@ test('没有厂商数据时不分组，仍平铺显示全部模型', async () =>
   walk(tree)
   // 没有 vendors 映射时所有模型都进「其他」，只有一个分组标题。
   assert.equal(headers.length, 1, `应只有一个分组标题，实际 ${JSON.stringify(headers)}`)
+})
+
+/**
+ * 挂载会话页模型选择器的标签插槽组件。
+ *
+ * 与其它客户端用例共用同一份 bundle 加载路径，但只关注 `conversation.input.model.label`：
+ * 断言它渲染出的额度文本、角标位置与降级行为，不涉及卡片。
+ * @param options.plan - 宿主设置里保存的档位；省略表示未配置。
+ * @param options.limits - 额度路由返回的 limits 映射；省略表示路由失败。
+ * @param options.badge - 是否让模型带目录角标。
+ * @returns 渲染器与词典。
+ */
+async function mountModelLabel(options: {
+  plan?: string
+  limits?: Record<string, Record<string, number | null>>
+  badge?: boolean
+  provider?: string
+} = {}): Promise<{
+  render: (props: Record<string, unknown>) => Element
+  dictionary: Record<string, string>
+  slots: string[]
+}> {
+  let registration: { id: string; factory: (require: (name: string) => unknown) => any } | undefined
+  const client = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+  const sandbox: Record<string, any> = {
+    window: {
+      innerWidth: 1280,
+      innerHeight: 800,
+      localStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+      sessionStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+      requestAnimationFrame: (callback: () => void) => { callback(); return 1 },
+      matchMedia: () => ({ matches: false }),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    },
+    document: {
+      documentElement: { dataset: { platform: 'darwin' } },
+      body: { setAttribute: () => undefined, removeAttribute: () => undefined },
+    },
+    // 设置读取与额度路由都经过 fetch：按 URL 区分，其它请求一律 404。
+    fetch: async (url: string) => {
+      if (!url.includes('/limits')) return new Response('{}', { status: 404 })
+      if (options.limits === undefined) return new Response('boom', { status: 503 })
+      return new Response(JSON.stringify({
+        ok: true, checkedAt: new Date().toISOString(),
+        plans: ['go', 'go-plus', 'go-teams'], limits: options.limits,
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    },
+    Response,
+    AbortController,
+    setInterval,
+    clearInterval,
+    setTimeout,
+    clearTimeout,
+  }
+  sandbox.window.__ModuleLoader__ = { load: (entry: typeof registration) => { registration = entry } }
+  runInNewContext(client, sandbox)
+  assert.ok(registration, 'client bundle 应通过 __ModuleLoader__ 注册自己')
+
+  // 与真实 React 一致：函数组件在 createElement 时展开，hook 记在自己的槽位。
+  // 不展开的话嵌套的 ModelLabel 只会留下一个未执行的函数节点，文本断言看不到内容。
+  const hooks = new Map<string, { state: unknown[]; effects: { deps: unknown[]; dispose?: () => void }[] }>()
+  const pending: { run: () => () => void; slot: string; index: number; deps: unknown[] }[] = []
+  let cursor = 0
+  let currentSlot = 'root'
+  /** 取当前组件的 hook 槽位，首次出现时创建。 */
+  function slotOf(name: string) {
+    let slot = hooks.get(name)
+    if (slot === undefined) { slot = { state: [], effects: [] }; hooks.set(name, slot) }
+    return slot
+  }
+  const React = {
+    createElement: (type: unknown, props: Record<string, any> | null, ...children: unknown[]): any => {
+      if (typeof type === 'function') {
+        const savedSlot = currentSlot
+        const savedCursor = cursor
+        currentSlot = `${savedSlot}/${(type as Function).name || 'anon'}`
+        cursor = 0
+        try {
+          const childArgs = children.length === 0 ? undefined : children.length === 1 ? children[0] : children
+          return (type as Function)({ ...(props ?? {}), children: childArgs })
+        } finally {
+          currentSlot = savedSlot
+          cursor = savedCursor
+        }
+      }
+      return { type, props: props ?? {}, children }
+    },
+    useState(initial: unknown) {
+      const slot = slotOf(currentSlot)
+      const index = cursor++
+      if (!(index in slot.state)) slot.state[index] = typeof initial === 'function' ? (initial as () => unknown)() : initial
+      return [slot.state[index], (next: any) => { slot.state[index] = typeof next === 'function' ? next(slot.state[index]) : next }]
+    },
+    useEffect(run: () => () => void, deps: unknown[]) {
+      const slot = slotOf(currentSlot)
+      const index = cursor++
+      const previous = slot.effects[index]
+      if (previous === undefined || deps.some((value, position) => value !== previous.deps[position])) {
+        previous?.dispose?.()
+        pending.push({ run, slot: currentSlot, index, deps })
+      }
+    },
+  }
+  const extension = registration!.factory(() => React)
+  const components = new Map<string, (props: any) => Element>()
+  const slots: string[] = []
+  let dictionary: Record<string, string> = {}
+  const namespaceValue: Record<string, unknown> = { apiKeyEnv: 'OPENCODE_GO_LIVE_API_KEY', showBalanceOverlay: true };
+  if (options.plan !== undefined) namespaceValue.limitPlan = options.plan
+  const ctx = {
+    effect: (setup: () => () => void) => { setup() },
+    locale: {
+      register: (_ns: string, copy: { zh: Record<string, string> }) => { dictionary = copy.zh; return () => {} },
+    },
+    slots: {
+      inject: (name: string, register: () => void) => { slots.push(name); register() },
+      register: (meta: { name: string }, render: (props: any) => Element) => { components.set(meta.name, render) },
+    },
+    remote: {
+      settings: {
+        describe: async () => ({
+          ok: true,
+          value: { namespaces: [{ ns: 'llm-opencode-go-live', value: namespaceValue, revision: 3 }] },
+        }),
+      },
+      session: { modelCatalog: async () => ({ ok: true, value: { groups: [], failures: [] } }) },
+      credentials: { describe: async () => ({ ok: true, value: {} }) },
+      $on: () => () => undefined,
+    },
+  }
+  extension.apply(ctx)
+  const component = components.get('conversation.input.model.label')
+  assert.ok(component, '应注册会话页模型选择器的标签插槽')
+
+  /** 渲染一次并结算这次渲染新注册的 effect。 */
+  function render(props: Record<string, unknown>): Element {
+    currentSlot = 'root'
+    cursor = 0
+    const t = (key: string) => dictionary[key]!
+    const tree = component!({ ...props, t })
+    for (const next of pending.splice(0)) {
+      slotOf(next.slot).effects[next.index] = { deps: next.deps, dispose: next.run() }
+    }
+    return tree
+  }
+  return { render, dictionary: new Proxy({} as Record<string, string>, { get: (_target, key) => dictionary[String(key)] }), slots }
+}
+
+/** 收集元素树里的全部文本片段，便于断言内联内容。 */
+function textOf(node: unknown): string {
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  if (typeof node === 'string') return node
+  if (typeof node !== 'object' || node === null) return ''
+  return textOf((node as Element).children)
+}
+
+test('会话页模型选择器默认显示 Go 档额度，并在切换档位后跟随配置', async () => {
+  const base = { provider: { id: 'opencode-go-live', name: 'OpenCode Go (Live)' }, resolveText: (text: unknown) => String(text) }
+  const limits = { kimi: { go: 15, 'go-plus': 60, 'go-teams': 20 } }
+  const mount = await mountModelLabel({ plan: undefined, limits })
+  const model = { id: 'kimi', name: 'Kimi K3' }
+  const tree = mount.render({ ...base, model, placement: 'option', selected: true })
+  await settle()
+  const settled = mount.render({ ...base, model, placement: 'option', selected: true })
+  const text = textOf(settled)
+  assert.ok(text.includes('Kimi K3'), `应保留模型名：${text}`)
+  assert.ok(text.includes('$15'), `未配置档位时应默认 Go 档：${text}`)
+  assert.equal(text.includes('$60'), false, `不应同时显示 Plus 档：${text}`)
+})
+
+test('额度缺失或档位未提供时不追加额度文本，回退为纯模型名', async () => {
+  const base = { provider: { id: 'opencode-go-live', name: 'OpenCode Go (Live)' }, resolveText: (text: unknown) => String(text) }
+  const mount = await mountModelLabel({ plan: 'go-plus', limits: { kimi: { go: 15 } } })
+  const model = { id: 'kimi', name: 'Kimi K3' }
+  mount.render({ ...base, model, placement: 'option', selected: false })
+  await settle()
+  const text = textOf(mount.render({ ...base, model, placement: 'option', selected: false }))
+  assert.equal(text, 'Kimi K3', `该档没有额度时应回退为纯模型名：${text}`)
+})
+
+test('其他供应商的模型不追加额度，但仍渲染宿主角标', async () => {
+  const base = { resolveText: (text: unknown) => String(text) }
+  const mount = await mountModelLabel({ limits: { other: { go: 99 } } })
+  const model = { id: 'other', name: 'Other Model', badge: { text: 'New', tone: 'info' } }
+  mount.render({ ...base, provider: { id: 'deepseek-official', name: 'DeepSeek' }, model, placement: 'option', selected: false })
+  await settle()
+  const text = textOf(mount.render({ ...base, provider: { id: 'deepseek-official', name: 'DeepSeek' }, model, placement: 'option', selected: false }))
+  assert.ok(text.includes('New'), `应保留宿主角标：${text}`)
+  assert.equal(text.includes('$99'), false, `非本插件的模型不应显示额度：${text}`)
+})
+
+test('卡片上的额度档位选择写入同一 namespace 的 limitPlan 路径', async () => {
+  const mount = await mountCard({
+    ok: true, checkedAt: new Date().toISOString(), plans: ['go', 'go-plus', 'go-teams'], limits: {},
+  })
+  const tree = mount.render()
+  const select = find(tree, node => node.type === 'select')
+  assert.ok(select, '卡片应渲染额度档位选择框')
+  // 未配置时按默认档显示，避免把缺省值渲染成空选项。
+  assert.equal(select.props.value, 'go')
+  // createElement 用 rest 收集子节点，三个 option 是一个数组子节点。
+  const options = select.children.flat() as { props: { value: string } }[]
+  assert.deepEqual(options.map(option => option.props.value), ['go', 'go-plus', 'go-teams'])
+  select.props.onChange({ target: { value: 'go-teams' } })
+  await settle()
+  assert.ok(mount.mutations.length >= 1, '切换档位应写入设置')
+  const written = mount.mutations.at(-1)
+  assert.equal(written.ns, 'llm-opencode-go-live')
+  assert.deepEqual(JSON.parse(JSON.stringify(written.ops)), [
+    { op: 'set', path: ['limitPlan'], value: 'go-teams' },
+  ])
 })

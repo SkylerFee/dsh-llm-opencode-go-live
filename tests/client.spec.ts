@@ -252,7 +252,8 @@ test('客户端卡片仅在点击编辑后允许修改密钥并显示动态模�
     },
   }
   extension.apply(ctx)
-  assert.deepEqual(injectedSlots, ['settings.models.footer', 'shell.overlay'])
+  // 模型选择器标签插槽先于卡片注册：宿主按声明顺序记录贡献。
+  assert.deepEqual(injectedSlots, ['conversation.input.model.label', 'settings.models.footer', 'shell.overlay'])
   const component = components.get('settings.models.footer')
   assert.ok(component)
   const t = (key: string): string => dictionary[key]!
