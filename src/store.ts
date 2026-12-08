@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { Api, Model } from '@earendil-works/pi-ai'
-import type { LimitTable } from './limits.js'
+import type { LimitTable, TraitTable } from './limits.js'
 import { policyFor } from './policy.js'
 import type { CatalogDiagnostic } from './transform.js'
 
@@ -18,6 +18,12 @@ export interface CatalogSnapshot {
    * 界面只少一列，模型目录照常工作，因此不参与 `isSnapshot` 的强校验。
    */
   limits?: LimitTable
+  /**
+   * 模型 id 到数据属性的映射：是否用于训练、是否零数据保留、是否有区域限制。
+   *
+   * 与 `limits` 一样是纯展示信息，缺失时界面不显示这些标识，不参与强校验。
+   */
+  traits?: TraitTable
   /**
    * 模型 id 到厂商标识的映射，仅供界面分组。
    *
@@ -63,6 +69,7 @@ export class JsonCatalogStore implements CatalogStore {
         checkedAt: value.checkedAt,
         diagnostics: value.diagnostics,
         ...(value.limits === undefined ? {} : { limits: value.limits }),
+        ...(value.traits === undefined ? {} : { traits: value.traits }),
         ...(value.vendors === undefined ? {} : { vendors: value.vendors }),
         models: value.models.map(model => {
           const policy = policyFor(model.id)

@@ -99,8 +99,11 @@ test('运行时按额度排序发布目录，并在档位变化后改用新档�
       'bravo': { name: 'Bravo', tool_call: true, limit: { context: 100, output: 10 } },
     } }) },
     limits: { fetchLimits: async () => ({
-      alpha: { go: 50, 'go-plus': 1 },
-      bravo: { go: 10, 'go-plus': 99 },
+      limits: {
+        alpha: { go: 50, 'go-plus': 1 },
+        bravo: { go: 10, 'go-plus': 99 },
+      },
+      traits: {},
     }) },
     store: new MemoryCatalogStore(),
     logger: { info: () => undefined, warn: () => undefined, error: () => undefined },

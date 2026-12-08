@@ -238,6 +238,12 @@ window.__ModuleLoader__.load({
         refreshUnchanged: '模型列表已是最新', refreshFailed: '刷新失败，已保留上次成功目录',
         limGo: 'Go', limPlus: 'Plus', limTeams: 'Teams', limNone: '—', limMonthly: '/月',
         limHint: '额度是该模型每月的等值用量刻度，不是账户余额；用满即为该档上限。',
+        regionLimited: '区域受限',
+        regionLimitedHint: '该模型在部分国家或地区不可用；具体范围由提供方决定，插件无法得知。',
+        traitTraining: '用于训练',
+        traitTrainingHint: '提供方会把你的请求内容用于训练模型。',
+        traitNoZdr: '非零保留',
+        traitNoZdrHint: '提供方会保留请求数据；保留时长因提供方而异。',
         vendorOther: '其他',
         limitPlanLabel: '模型选择器额度档位',
         limitPlanHint: '只用于会话页模型选择器；Models 页的模型列表仍并列显示三档。',
@@ -272,6 +278,12 @@ window.__ModuleLoader__.load({
         refreshUnchanged: 'The model list is already up to date', refreshFailed: 'Refresh failed; the last successful catalog is kept',
         limGo: 'Go', limPlus: 'Plus', limTeams: 'Teams', limNone: '—', limMonthly: '/mo',
         limHint: 'Allowances are each model\'s monthly equivalent-usage scale, not an account balance; using it up reaches that tier\'s cap.',
+        regionLimited: 'Region-limited',
+        regionLimitedHint: 'This model is unavailable in some countries or regions. The provider decides the scope; the plugin cannot know it.',
+        traitTraining: 'Trains on data',
+        traitTrainingHint: 'The provider uses your requests to train models.',
+        traitNoZdr: 'Not ZDR',
+        traitNoZdrHint: 'The provider retains request data; how long varies by provider.',
         vendorOther: 'Other',
         limitPlanLabel: 'Model selector quota tier',
         limitPlanHint: 'Applies to the session model selector only; the Models page list still shows all three tiers.',
@@ -312,7 +324,7 @@ window.__ModuleLoader__.load({
      * @param props - 宿主提供的模型、供应商、位置与本地化函数。
      * @returns 与宿主内置渲染兼容的内联内容。
      */
-    function ModelLabel({ provider, model, placement, resolveText, plan, limits, t }) {
+    function ModelLabel({ provider, model, placement, resolveText, plan, limits, traits, t }) {
       const badge = model.badge === undefined
         ? null
         : h('span', {
@@ -336,8 +348,61 @@ window.__ModuleLoader__.load({
       badge !== null && placement !== 'trigger' ? badge : null,
       quota === null ? null : h('span', {
         style: { flex: 'none', marginLeft: 4, color: 'var(--dsw-alias-label-tertiary)' },
-      }, quota))
+      }, quota),
+      // 属性标识放在最后：它比额度更次要，但比额度更该被看见（合规信息）。
+      // trigger 位置空间最紧，只显示区域受限——训练与保留信息在菜单里能看到。
+      (() => {
+        const shown = placement === 'trigger'
+          ? (traits !== undefined && traits.limitedRegions === true ? { limitedRegions: true } : undefined)
+          : traits
+        if (shown === undefined) return null
+        return h('span', { style: { marginLeft: 4, flex: 'none' } }, h(TraitMarkers, { traits: shown, t }))
+      })())
     }
+
+    /**
+     * 数据属性标识：区域受限、用于训练、非零保留。
+     *
+     * 三个标识共用一种渲染：小号胶囊 + 悬停气泡。用原生 `title` 而不是自绘气泡，
+     * 因为这里可能同时出现多个标识，自绘气泡会互相遮挡；原生提示虽然慢一些，
+     * 但不需要管理多个实例的定时器。
+     *
+     * 只渲染**明确为 true** 的属性：字段缺失表示上游没说，不能当成「没有限制」
+     * 显示，也不能当成「有限制」误报。
+     * @param props.traits - 该模型的数据属性。
+     * @param props.t - 本地化函数。
+     * @returns 标识行；没有任何属性时返回 null。
+     */
+    function TraitMarkers({ traits, t }) {
+      if (traits === undefined) return null
+      const markers = []
+      if (traits.limitedRegions === true) {
+        markers.push(h('span', {
+          key: 'region', title: t('regionLimitedHint'),
+          'data-opencode-go-live-trait': 'region-limited',
+          style: { ...TRAIT_MARKER_STYLE, ...TRAIT_TONE_STYLES.warning },
+        }, t('regionLimited')))
+      }
+      if (traits.training === true) {
+        markers.push(h('span', {
+          key: 'training', title: t('traitTrainingHint'),
+          'data-opencode-go-live-trait': 'training',
+          style: { ...TRAIT_MARKER_STYLE, ...TRAIT_TONE_STYLES.info },
+        }, t('traitTraining')))
+      }
+      if (traits.zdr === false) {
+        markers.push(h('span', {
+          key: 'zdr', title: t('traitNoZdrHint'),
+          'data-opencode-go-live-trait': 'no-zdr',
+          style: { ...TRAIT_MARKER_STYLE, ...TRAIT_TONE_STYLES.neutral },
+        }, t('traitNoZdr')))
+      }
+      if (markers.length === 0) return null
+      return h('span', {
+        style: { display: 'inline-flex', alignItems: 'center', gap: 3, flex: 'none' },
+      }, ...markers)
+    }
+
     /**
      * 档位标识到本地化显示名。
      * @param plan - 档位标识。
@@ -664,6 +729,8 @@ window.__ModuleLoader__.load({
     /** 校验额度响应包；结构不符按"没有额度"处理，界面显示横杠而不是报错。 */
     function isLimitsEnvelope(value) {
       return isRecord(value) && value.ok === true && isRecord(value.limits) && Array.isArray(value.plans)
+        // traits 是可选的：旧宿主不返回它时按"没有属性"处理，不影响额度显示。
+        && (value.traits === undefined || isRecord(value.traits))
     }
 
     /**
@@ -740,6 +807,27 @@ window.__ModuleLoader__.load({
       warning: {
         background: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent)',
         color: 'var(--dsw-alias-state-warn-primary)',
+      },
+    }
+    /** 数据属性标识的几何：比宿主角标更小，避免抢占模型名的空间。 */
+    const TRAIT_MARKER_STYLE = {
+      display: 'inline-flex', alignItems: 'center', borderRadius: 4,
+      padding: '0 4px', fontSize: 10, lineHeight: '15px', fontWeight: 500,
+      whiteSpace: 'nowrap', flex: 'none', cursor: 'help',
+    }
+    /** 三种属性各自的配色；复用主题语义色，深浅主题都跟随。 */
+    const TRAIT_TONE_STYLES = {
+      warning: {
+        background: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent)',
+        color: 'var(--dsw-alias-state-warn-primary)',
+      },
+      info: {
+        background: 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent)',
+        color: 'var(--dsw-alias-state-business-primary)',
+      },
+      neutral: {
+        background: 'var(--dsw-alias-bg-module-platform)',
+        color: 'var(--dsw-alias-label-secondary)',
       },
     }
     /** 宿主角标胶囊的基础几何：与宿主 Tag 一致，保证非本插件的模型看起来没变。 */
@@ -1360,6 +1448,9 @@ window.__ModuleLoader__.load({
                           group.models.map(model => h('li', { key: model.id, style: { marginBottom: 2 } },
                             // 只显示人类可读名：id 与 name 几乎总是同义。
                             model.name,
+                            // 数据属性标识紧跟名称：合规信息比额度更该被先看到。
+                            quota === null ? null : h('span', { style: { marginLeft: 6 } },
+                              h(TraitMarkers, { traits: quota.traits?.[model.id], t })),
                             quota === null || quota.limits[model.id] === undefined
                               ? null
                               : h('div', {
@@ -1851,6 +1942,7 @@ window.__ModuleLoader__.load({
             // 尚未加载时用默认档：此时也没有额度可显示，档位不影响渲染结果。
             plan: plan === null ? DEFAULT_LIMIT_PLAN : plan,
             limits: quota === null ? undefined : quota.limits,
+            traits: quota === null ? undefined : quota.traits?.[model.id],
           })
         }
 

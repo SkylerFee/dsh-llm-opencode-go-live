@@ -160,6 +160,20 @@ The composer's model button carries the same allowance, e.g. `DeepSeek V4.1 Flas
 
 The allowance text sits right after the model name, and a narrow composer ellipsizes the name rather than the amount. Rows in the `/model` slash command do not go through this slot, so they show no allowance there.
 
+### Data-attribute markers
+
+Some models carry data attributes, shown as small capsules; rest the pointer on one for an explanation:
+
+| Marker | Colour | Meaning |
+| --- | --- | --- |
+| **Region-limited** | amber | The model is unavailable in some countries or regions |
+| **Trains on data** | blue | The provider uses your requests to train models |
+| **Not ZDR** | grey | The provider retains request data; how long varies by provider |
+
+- **Placement**: the Models card list shows all three; the session model menu shows all three too, but the composer's model button shows **only "Region-limited"** — space is tightest there.
+- **Only explicit states are marked**: when upstream omits an attribute, no marker appears, so nothing is over-reported as "no restriction".
+- **The region marker cannot say where**: the official API returns a boolean, never a country list, so the plugin cannot tell whether you are affected. If a model fails locally, the likelier cause is the workspace's **Settings › Privacy › Regions** setting (Europe & United States by default) — a separate mechanism from `limited_regions`.
+
 ## Usage overlay
 
 The card's **Show usage overlay** switch controls the bottom-right usage control and writes the plugin's `showBalanceOverlay` config.

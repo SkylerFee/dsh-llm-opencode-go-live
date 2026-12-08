@@ -357,6 +357,8 @@ test('没有厂商数据时不分组，仍平铺显示全部模型', async () =>
 async function mountModelLabel(options: {
   plan?: string
   limits?: Record<string, Record<string, number | null>>
+  /** 模型 id 到数据属性；与真实路由响应里的 traits 同形。 */
+  traits?: Record<string, Record<string, boolean>>
   badge?: boolean
   provider?: string
 } = {}): Promise<{
@@ -388,6 +390,8 @@ async function mountModelLabel(options: {
       return new Response(JSON.stringify({
         ok: true, checkedAt: new Date().toISOString(),
         plans: ['go', 'go-plus', 'go-teams'], limits: options.limits,
+        // 真实路由总会带 traits（可能是空对象）；旧宿主没有该字段时走 undefined 分支。
+        ...(options.traits === undefined ? {} : { traits: options.traits }),
       }), { status: 200, headers: { 'content-type': 'application/json' } })
     },
     Response,
@@ -745,5 +749,70 @@ test('模型行标签共享一份额度：一次打开菜单只发一次请求�
   assert.equal(limitsCalls, before, '重开菜单不应重复请求')
   // 且首个渲染帧直接带额度，不会先闪一次默认列表。
   assert.ok(textOf(renderRow('model-0')).includes('$60'), '重开时首帧应带额度')
+})
+
+
+
+test('区域受限模型在选择器里显示受限标识，并带悬浮说明', async () => {
+  const base = { provider: { id: 'opencode-go-live', name: 'OpenCode Go (Live)' }, resolveText: (text: unknown) => String(text) }
+  const mount = await mountModelLabel({
+    limits: { muse: { go: 60 } },
+    traits: { muse: { training: true, zdr: false, limitedRegions: true } },
+  })
+  const model = { id: 'muse', name: 'Muse Spark 1.3' }
+  mount.render({ ...base, model, placement: 'option', selected: false })
+  await settle()
+  const tree = mount.render({ ...base, model, placement: 'option', selected: false })
+  // 菜单行里三个属性都显示，且区域受限带悬浮说明。
+  const marker = find(tree, node => node.props['data-opencode-go-live-trait'] === 'region-limited')
+  assert.ok(marker, '应有区域受限标识')
+  assert.equal(marker.props.title, mount.dictionary.regionLimitedHint, '标识应带悬浮说明')
+  assert.equal(textOf(marker), '区域受限')
+  assert.ok(find(tree, node => node.props['data-opencode-go-live-trait'] === 'training'), '应显示用于训练标识')
+  assert.ok(find(tree, node => node.props['data-opencode-go-live-trait'] === 'no-zdr'), '应显示非零保留标识')
+})
+
+test('trigger 位置只显示区域受限，避免挤占输入框', async () => {
+  const base = { provider: { id: 'opencode-go-live', name: 'OpenCode Go (Live)' }, resolveText: (text: unknown) => String(text) }
+  const mount = await mountModelLabel({
+    limits: { muse: { go: 60 } },
+    traits: { muse: { training: true, zdr: false, limitedRegions: true } },
+  })
+  const model = { id: 'muse', name: 'Muse Spark 1.3' }
+  mount.render({ ...base, model, placement: 'trigger', selected: true })
+  await settle()
+  const tree = mount.render({ ...base, model, placement: 'trigger', selected: true })
+  assert.ok(find(tree, node => node.props['data-opencode-go-live-trait'] === 'region-limited'), 'trigger 应保留区域受限')
+  assert.equal(find(tree, node => node.props['data-opencode-go-live-trait'] === 'training'), undefined,
+    'trigger 不应显示训练标识')
+  assert.equal(find(tree, node => node.props['data-opencode-go-live-trait'] === 'no-zdr'), undefined,
+    'trigger 不应显示非零保留标识')
+})
+
+test('没有限制的模型不显示任何标识', async () => {
+  const base = { provider: { id: 'opencode-go-live', name: 'OpenCode Go (Live)' }, resolveText: (text: unknown) => String(text) }
+  const mount = await mountModelLabel({
+    limits: { kimi: { go: 60 } },
+    traits: { kimi: { training: false, zdr: true, limitedRegions: false } },
+  })
+  const model = { id: 'kimi', name: 'Kimi K3' }
+  mount.render({ ...base, model, placement: 'option', selected: false })
+  await settle()
+  const tree = mount.render({ ...base, model, placement: 'option', selected: false })
+  // 三个属性明确为「无」时一个标识都不该出现。
+  assert.equal(find(tree, node => node.props['data-opencode-go-live-trait'] !== undefined), undefined)
+  assert.equal(textOf(tree), 'Kimi K3$60/月')
+})
+
+test('旧宿主不返回 traits 时不渲染标识，也不报错', async () => {
+  const base = { provider: { id: 'opencode-go-live', name: 'OpenCode Go (Live)' }, resolveText: (text: unknown) => String(text) }
+  // traits 省略：模拟未升级的宿主。
+  const mount = await mountModelLabel({ limits: { kimi: { go: 60 } } })
+  const model = { id: 'kimi', name: 'Kimi K3' }
+  mount.render({ ...base, model, placement: 'option', selected: false })
+  await settle()
+  const tree = mount.render({ ...base, model, placement: 'option', selected: false })
+  assert.equal(find(tree, node => node.props['data-opencode-go-live-trait'] !== undefined), undefined)
+  assert.ok(textOf(tree).includes('$60'), '额度仍应正常显示')
 })
 

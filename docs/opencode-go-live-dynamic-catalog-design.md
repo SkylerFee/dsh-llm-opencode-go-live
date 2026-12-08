@@ -119,6 +119,26 @@ Deprecated models, models without a valid context or output limit, without text 
 
 Accepted models are additionally checked for protocol consistency: within one protocol the endpoints must agree, both among the models this refresh produced and with the pinned pi-ai policy table. Borrowed from how the OpenCode Console integration groups models by provider — one protocol per endpoint — the check reports a `POLICY_GROUP_MISMATCH` diagnostic instead of dropping models, because catalog membership belongs to the source: a policy table that lags behind must not make models disappear, but the divergence should be visible in diagnostics.
 
+## Data-attribute markers
+
+The same endpoint's `go` object also carries three boolean attributes, documented in the official API reference (`console/api/models`):
+
+| Field | Meaning | Marker |
+| --- | --- | --- |
+| `training` | Whether the provider trains models on your requests | "Trains on data" (blue) |
+| `zdr` | Whether retention is zero (Zero Data Retention) | "Not ZDR" (grey) when `false` |
+| `limited_regions` | Whether some countries or regions are refused | "Region-limited" (amber) |
+
+**Only an explicit `true` renders a marker** (`zdr` renders only on an explicit `false`). A missing field means upstream said nothing, which is not the same as "no restriction", so it renders nothing — treating `null` as `false` would over-report.
+
+**Placement**: the Models card model list shows all three markers; the session model menu rows do too, but the **trigger (composer button) shows only "Region-limited"** — space is tightest there, and the training/retention facts are visible in the menu.
+
+**Hover text**: each marker carries a native `title` explaining the attribute. Plugin-drawn bubbles are deliberately avoided here: a row may show three markers at once, and several bubbles would overlap each other.
+
+**Independent of allowances**: `parseLimits` collects allowances and attributes separately, so a malformed `monthly_usage` never costs the region marker. Attributes persist with the snapshot and survive a restart.
+
+**Boundary**: the API returns booleans only — **it never lists the countries**. The UI can therefore say "unavailable in some regions" but cannot tell whether the current user is affected. Note also that availability is further gated by the workspace's **Settings › Privacy › Regions** setting (Europe & United States by default), which is a separate mechanism from `limited_regions`.
+
 ## Plan allowances
 
 The model list shows each model's monthly allowance for all three official tiers (Go, Go Plus, Go Teams) side by side. The data comes from `go.monthly_usage` in `GET https://opencode.ai/inference/go/v1/models` — the same endpoint the official Limits table uses, and it needs no authentication. The figure is an equivalent allowance (how much API usage the model's monthly quota is worth), not an account balance, so the UI always renders it as `$n/mo` rather than a bare number.
