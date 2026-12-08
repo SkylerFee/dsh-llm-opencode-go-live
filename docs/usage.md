@@ -164,7 +164,7 @@ The allowance text sits right after the model name, and a narrow composer ellips
 
 A model that is unavailable in some countries or regions gets a **warning-triangle icon** after its name. The icon inherits the row's text colour, matching the host's other icons.
 
-In the **Models card list**, resting the pointer on the icon for about a second shows the model's compliance notes:
+In the **Models card list**, resting the pointer on the icon for about half a second shows the model's compliance notes:
 
 - **Region-limited**: the model is unavailable in some countries or regions.
 - **Trains on data**: the provider uses your requests to train models.

@@ -133,7 +133,7 @@ The same endpoint's `go` object also carries three boolean attributes, documente
 
 **The icon inherits the parent text colour** (`color: inherit`) rather than carrying a warning colour, so it matches the host's other icons; the cursor is the default arrow instead of `help`, which renders as a question mark on some platforms.
 
-**Hover text is offered only in the Models card list**: it appears after one second of hover, concatenating "region-limited → trains on data → not ZDR" in that order and appending only the attributes actually present; leaving hides it immediately. A plugin-drawn bubble is used instead of a native `title` because the native delay is platform-defined and cannot be set to one second.
+**Hover text is offered only in the Models card list**: it appears after half a second of hover, concatenating "region-limited → trains on data → not ZDR" in that order and appending only the attributes actually present; leaving hides it immediately. A plugin-drawn bubble is used instead of a native `title` because the native delay is platform-defined and cannot be adjusted.
 
 **The session menu offers no hover text**: those rows are rendered and positioned by the host, so an absolutely-positioned bubble would be clipped by the host container — the icon is shown alone, and the explanation lives in the Models card.
 

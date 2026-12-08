@@ -860,7 +860,7 @@ test('旧宿主不返回 traits 时不渲染标识，也不报错', async () => 
 
 
 
-test('Models 卡片列表的受限图标悬停 1 秒才显示说明', async () => {
+test('Models 卡片列表的受限图标悬停 0.5 秒才显示说明', async () => {
   // 以受控时钟验证延迟：原生 title 的延迟不可调，所以这里必须是自绘气泡。
   const realSetTimeout = globalThis.setTimeout
   const realClearTimeout = globalThis.clearTimeout
@@ -896,19 +896,19 @@ test('Models 卡片列表的受限图标悬停 1 秒才显示说明', async () =
     assert.equal(marker.props.style.color, 'inherit', '图标颜色继承父级主题色')
     assert.equal(marker.props.style.cursor, 'default', '不应使用 help 光标（部分平台显示问号）')
 
-    // 悬停：1 秒之前不出现提示。
+    // 悬停：0.5 秒之前不出现提示。
     const wrap = find(tree, node => typeof node.props.onMouseEnter === 'function'
       && find(node, child => child.props['data-opencode-go-live-trait'] === 'region-limited') !== undefined)
     assert.ok(wrap, '图标外层应挂悬停处理')
     wrap.props.onMouseEnter()
-    advance(999)
+    advance(499)
     assert.equal(find(render(), node => node.props['data-opencode-go-live-overlay'] === 'trait-tooltip'), undefined,
-      '不足 1 秒不应显示说明')
+      '不足 0.5 秒不应显示说明')
 
-    // 满 1 秒后出现，且含全部合规信息。
+    // 满 0.5 秒后出现，且含全部合规信息。
     advance(1)
     const tip = find(render(), node => node.props['data-opencode-go-live-overlay'] === 'trait-tooltip')
-    assert.ok(tip, '悬停满 1 秒应显示说明')
+    assert.ok(tip, '悬停满 0.5 秒应显示说明')
     assert.ok(textOf(tip).includes(dictionary.regionLimitedHint), '应含区域受限说明')
     assert.ok(textOf(tip).includes(dictionary.traitTrainingHint), '应含训练说明')
     assert.ok(textOf(tip).includes(dictionary.traitNoZdrHint), '应含保留说明')
@@ -963,9 +963,9 @@ test('卡片列表的说明气泡用 fixed 定位，避免被滚动容器裁剪'
     wrap.props.onMouseEnter({
       currentTarget: { getBoundingClientRect: () => ({ top: 100, bottom: 112, left: 200, right: 212 }) },
     })
-    advance(1000)
+    advance(500)
     const tip = find(render(), node => node.props['data-opencode-go-live-overlay'] === 'trait-tooltip')
-    assert.ok(tip, '悬停满 1 秒应显示说明')
+    assert.ok(tip, '悬停满 0.5 秒应显示说明')
     // 列表是 overflow:auto 的滚动容器，行内 absolute 会被裁掉，必须 fixed。
     assert.equal(tip.props.style.position, 'fixed', '气泡应使用 fixed 定位')
     // 背景必须用宿主 tooltip 专用色：bg-layer-3 与卡片同色，气泡会像没有背景。
@@ -1012,7 +1012,7 @@ test('拿不到图标位置时退回行内定位，不崩溃', async () => {
       && find(node, child => child.props['data-opencode-go-live-trait'] === 'region-limited') !== undefined)
     // 无布局环境：事件里没有 currentTarget。
     wrap.props.onMouseEnter({})
-    advance(1000)
+    advance(500)
     const tip = find(render(), node => node.props['data-opencode-go-live-overlay'] === 'trait-tooltip')
     assert.ok(tip, '仍应显示说明')
     assert.equal(tip.props.style.position, 'absolute', '无位置信息时退回行内定位')

@@ -81,8 +81,9 @@ window.__ModuleLoader__.load({
     const DRAG_CLICK_SUPPRESS_MS = 250
     /** 悬停多久才显示按钮提示：既能避免掠过的指针弹出提示，又比原生 title 的约 1 秒快。 */
     const TOOLTIP_DELAY_MS = 220
-    /** 区域受限说明的悬停延迟：1 秒，与原生提示的节奏一致，避免掠过就弹。 */
-    const TRAIT_TIP_DELAY_MS = 1000
+    /** 区域受限说明的悬停延迟：0.5 秒，短到不必等、长到掠过的指针不会弹出。 */
+
+    const TRAIT_TIP_DELAY_MS = 500
     /** 各模型行挂起中的属性提示定时器，按模型 id 隔离实例。 */
     const traitTipTimers = new Map()
     /**
