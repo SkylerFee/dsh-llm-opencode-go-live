@@ -8,7 +8,7 @@ function entry(id: string, usage: unknown): unknown {
 }
 
 test('解析三档额度：数字、null（不计量）与缺失档位', () => {
-  const table = parseLimits({
+  const { limits } = parseLimits({
     object: 'list',
     data: [
       entry('qwen3.8-max', { go: 15, 'go-plus': 60, 'go-teams': 20 }),
@@ -17,14 +17,14 @@ test('解析三档额度：数字、null（不计量）与缺失档位', () => {
       entry('partial', { go: 30 }),
     ],
   })
-  assert.deepEqual(table['qwen3.8-max'], { go: 15, 'go-plus': 60, 'go-teams': 20 })
-  assert.deepEqual(table['beam-free'], { go: null, 'go-plus': null, 'go-teams': null })
-  assert.deepEqual(table['partial'], { go: 30 })
-  assert.equal('go-plus' in table['partial']!, false)
+  assert.deepEqual(limits['qwen3.8-max'], { go: 15, 'go-plus': 60, 'go-teams': 20 })
+  assert.deepEqual(limits['beam-free'], { go: null, 'go-plus': null, 'go-teams': null })
+  assert.deepEqual(limits['partial'], { go: 30 })
+  assert.equal('go-plus' in limits['partial']!, false)
 })
 
 test('解析宽容：非法值被忽略，结构不符返回空表', () => {
-  const table = parseLimits({
+  const { limits } = parseLimits({
     object: 'list',
     data: [
       entry('bad-values', { go: -1, 'go-plus': 'sixty', 'go-teams': Number.NaN }),
@@ -35,35 +35,37 @@ test('解析宽容：非法值被忽略，结构不符返回空表', () => {
     ],
   })
   // 全是非法值的条目整条丢弃，不留下空对象。
-  assert.equal('bad-values' in table, false)
-  assert.deepEqual(table['mostly-ok'], { go: 15 })
-  assert.equal('no-go' in table, false)
+  assert.equal('bad-values' in limits, false)
+  assert.deepEqual(limits['mostly-ok'], { go: 15 })
+  assert.equal('no-go' in limits, false)
 
   for (const broken of [null, undefined, 42, 'text', {}, { data: 'nope' }]) {
-    assert.deepEqual(parseLimits(broken), {})
+    assert.deepEqual(parseLimits(broken), { limits: {}, traits: {} })
   }
 })
 
 test('monthly_usage 整体为 null 表示全部档位不计量（免费模型）', () => {
   // 官方对免费模型返回的是 `monthly_usage: null`，而不是三档为 null 的对象。
   // 早期实现把它当"结构不符"跳过，导致免费模型显示横杠而不是 ∞。
-  const table = parseLimits({
+  const { limits } = parseLimits({
     object: 'list',
     data: [{ id: 'beam-free', object: 'model', go: { monthly_usage: null } }],
   })
-  assert.deepEqual(table['beam-free'], { go: null, 'go-plus': null, 'go-teams': null })
+  assert.deepEqual(limits['beam-free'], { go: null, 'go-plus': null, 'go-teams': null })
 })
 
-test('缺少 go.monthly_usage 字段的条目仍然跳过', () => {
-  const table = parseLimits({
+test('缺少 go.monthly_usage 的条目没有额度，但数据属性仍被收集', () => {
+  // 额度与属性独立收集：属性不依赖 monthly_usage 的结构，不该被额度异常牵连。
+  const { limits, traits } = parseLimits({
     object: 'list',
     data: [
       { id: 'no-usage', object: 'model', go: { training: false } },
       { id: 'ok', object: 'model', go: { monthly_usage: { go: 10 } } },
     ],
   })
-  assert.equal('no-usage' in table, false)
-  assert.deepEqual(table.ok, { go: 10 })
+  assert.equal('no-usage' in limits, false)
+  assert.deepEqual(limits.ok, { go: 10 })
+  assert.deepEqual(traits['no-usage'], { training: false })
 })
 
 test('三档顺序固定，便于界面稳定展示', () => {
@@ -78,7 +80,8 @@ test('来源客户端解析成功，非 2xx 抛出（由运行时降级）', asy
     }), { status: 200 })) as typeof globalThis.fetch,
   })
   assert.deepEqual(await ok.fetchLimits(new AbortController().signal), {
-    m: { go: 15, 'go-plus': 60, 'go-teams': 20 },
+    limits: { m: { go: 15, 'go-plus': 60, 'go-teams': 20 } },
+    traits: {},
   })
 
   const failing = createLimitsSource({
@@ -131,13 +134,17 @@ test('额度成功时随快照发布，并可在恢复后读回', async () => {
   const runtime = new OpenCodeGoLiveRuntime({
     config: resolveConfig({ apiKeyEnv: 'K', catalog: { refreshOnStart: false, refreshIntervalMs: 0 } }),
     source: { fetchProvider: async () => ({ models: { keep: { tool_call: true, limit: { context: 1_000, output: 100 } } } }) },
-    limits: { fetchLimits: async () => ({ keep: { go: 15, 'go-plus': 60, 'go-teams': 20 } }) },
+    limits: { fetchLimits: async () => ({
+      limits: { keep: { go: 15, 'go-plus': 60, 'go-teams': 20 } },
+      traits: { keep: { limitedRegions: true } },
+    }) },
     store,
     logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
   })
   try {
     const snapshot = await runtime.refresh()
     assert.deepEqual(snapshot?.limits, { keep: { go: 15, 'go-plus': 60, 'go-teams': 20 } })
+    assert.deepEqual(snapshot?.traits, { keep: { limitedRegions: true } })
 
     // 恢复路径也要带回额度，否则重启后界面会丢这一列。
     const restored = await new OpenCodeGoLiveRuntime({
@@ -147,7 +154,67 @@ test('额度成功时随快照发布，并可在恢复后读回', async () => {
       logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
     }).start().then(() => store.load())
     assert.deepEqual(restored?.limits, { keep: { go: 15, 'go-plus': 60, 'go-teams': 20 } })
+    // 属性同样要跨重启恢复，否则界面上的标识会消失。
+    assert.deepEqual(restored?.traits, { keep: { limitedRegions: true } })
   } finally {
     await runtime.dispose()
   }
 })
+
+test('数据属性解析：training / zdr / limited_regions 三个字段', () => {
+  const { traits } = parseLimits({
+    object: 'list',
+    data: [
+      // 受限且用于训练的贡献者模型
+      { id: 'muse', object: 'model', go: {
+        monthly_usage: { go: 60 }, training: true, zdr: false, limited_regions: true,
+      } },
+      // 普通付费模型：不训练、零保留、无区域限制
+      { id: 'kimi', object: 'model', go: {
+        monthly_usage: { go: 60 }, training: false, zdr: true, limited_regions: false,
+      } },
+    ],
+  })
+  assert.deepEqual(traits.muse, { training: true, zdr: false, limitedRegions: true })
+  assert.deepEqual(traits.kimi, { training: false, zdr: true, limitedRegions: false })
+})
+
+test('数据属性只采纳真正的布尔值，缺失或类型不符时不记录', () => {
+  // 「未知」与「明确为 false」语义不同：界面必须能区分，不能把 null 当成 false。
+  const { traits } = parseLimits({
+    object: 'list',
+    data: [
+      { id: 'partial', object: 'model', go: { monthly_usage: { go: 10 }, training: true } },
+      { id: 'wrong-type', object: 'model', go: { monthly_usage: { go: 10 }, zdr: 'yes', limited_regions: 1 } },
+      { id: 'null-fields', object: 'model', go: { monthly_usage: { go: 10 }, training: null } },
+    ],
+  })
+  assert.deepEqual(traits.partial, { training: true })
+  assert.equal('wrong-type' in traits, false, '非布尔值不应被采纳')
+  assert.equal('null-fields' in traits, false, 'null 不等于 false')
+})
+
+test('额度结构异常时，数据属性仍然被收集', () => {
+  // 两个来源独立：monthly_usage 坏掉不该连带丢掉区域受限标识。
+  const { limits, traits } = parseLimits({
+    object: 'list',
+    data: [
+      { id: 'bad-usage', object: 'model', go: { monthly_usage: 'broken', limited_regions: true } },
+    ],
+  })
+  assert.equal('bad-usage' in limits, false)
+  assert.deepEqual(traits['bad-usage'], { limitedRegions: true })
+})
+
+test('没有 go 对象的条目既不产出额度也不产出属性', () => {
+  const { limits, traits } = parseLimits({
+    object: 'list',
+    data: [
+      { id: 'no-go', object: 'model' },
+      { id: 'go-not-object', object: 'model', go: 'nope' },
+    ],
+  })
+  assert.deepEqual(limits, {})
+  assert.deepEqual(traits, {})
+})
+

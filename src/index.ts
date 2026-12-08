@@ -9,7 +9,7 @@ import { createUsageSource } from './balance.js'
 import type { UsageEnvelope, UsageSource } from './balance.js'
 import { diffCatalogs } from './diff.js'
 import { createLimitsSource, LIMIT_PLANS } from './limits.js'
-import type { LimitPlan, LimitTable, LimitsSource } from './limits.js'
+import type { LimitPlan, LimitsSnapshot, LimitsSource } from './limits.js'
 import { createDynamicAdapter, ROUTE_ID } from './provider.js'
 import { DEFAULT_SORT_MODE, resolveSortMode, sortModels } from './sort.js'
 import type { SortMode } from './sort.js'
@@ -29,7 +29,7 @@ export { createLimitsSource, LIMIT_PLANS, OPENCODE_GO_LIMITS_URL, parseLimits } 
 export { DEFAULT_SORT_MODE, isSortMode, resolveSortMode, SORT_MODES, sortModels } from './sort.js'
 export type { SortMode } from './sort.js'
 export { OTHER_VENDOR, vendorCounts, vendorLabel, vendorOf } from './vendor.js'
-export type { LimitsSource, LimitPlan, LimitTable, ModelLimit } from './limits.js'
+export type { LimitsSource, LimitsSnapshot, LimitPlan, LimitTable, ModelLimit, ModelTraits, TraitTable } from './limits.js'
 export { OPEN_CODE_GO_POLICIES, policyFor } from './policy.js'
 export type { OpenCodeGoApi, OpenCodeGoPolicy } from './policy.js'
 export { createModelsSource } from './source.js'
@@ -214,11 +214,14 @@ export class OpenCodeGoLiveRuntime {
    * @param signal - 与目录抓取共享的超时信号。
    * @returns 模型 id 到额度的映射；失败或未配置来源时为 undefined。
    */
-  private async fetchLimitsSafely(signal: AbortSignal): Promise<LimitTable | undefined> {
+  private async fetchLimitsSafely(signal: AbortSignal): Promise<LimitsSnapshot | undefined> {
     if (this.options.limits === undefined) return undefined
     try {
-      const table = await this.options.limits.fetchLimits(signal)
-      return Object.keys(table).length === 0 ? undefined : table
+      const snapshot = await this.options.limits.fetchLimits(signal)
+      // 额度与属性都为空时按"没有展示数据"处理，快照不带这两个字段。
+      return Object.keys(snapshot.limits).length === 0 && Object.keys(snapshot.traits).length === 0
+        ? undefined
+        : snapshot
     } catch (error) {
       if (!this.disposed) {
         this.options.logger.warn(
@@ -286,7 +289,7 @@ export class OpenCodeGoLiveRuntime {
     try {
       const source = await this.options.source.fetchProvider(controller.signal)
       if (this.disposed) return undefined
-      const limits = await this.fetchLimitsSafely(controller.signal)
+      const display = await this.fetchLimitsSafely(controller.signal)
       if (this.disposed) return undefined
       const result = transformProvider(source)
       if (result.models.length === 0 && result.diagnostics.some(item => item.code !== 'DEPRECATED_MODEL')) {
@@ -296,7 +299,7 @@ export class OpenCodeGoLiveRuntime {
       // 是分别抓取的，只有此处同时握有两者。快照顺序即所有界面看到的顺序。
       const models = sortModels(
         result.models,
-        limits,
+        display?.limits,
         this.readSortMode(),
         this.readLimitPlan(),
       )
@@ -305,7 +308,8 @@ export class OpenCodeGoLiveRuntime {
         checkedAt: new Date().toISOString(),
         models,
         diagnostics: result.diagnostics,
-        ...(limits === undefined ? {} : { limits }),
+        ...(display === undefined || Object.keys(display.limits).length === 0 ? {} : { limits: display.limits }),
+        ...(display === undefined || Object.keys(display.traits).length === 0 ? {} : { traits: display.traits }),
         ...(Object.keys(result.vendors).length === 0 ? {} : { vendors: result.vendors }),
       }
       await this.options.store.save(snapshot)
@@ -436,6 +440,8 @@ async function limitsRoute(runtime: OpenCodeGoLiveRuntime): Promise<Response> {
     // 档位顺序由服务端确定，避免客户端各自排序导致三档错位。
     plans: [...LIMIT_PLANS],
     limits: snapshot?.limits ?? {},
+    // 数据属性与额度同源，一并下发，客户端不需要为标识多请求一次。
+    traits: snapshot?.traits ?? {},
     // 厂商同属展示数据，合并进同一个只读响应，避免再多一次往返。
     vendors: snapshot?.vendors ?? {},
   }), { status: 200, headers: { 'content-type': 'application/json' } })

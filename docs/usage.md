@@ -160,6 +160,21 @@ The composer's model button carries the same allowance, e.g. `DeepSeek V4.1 Flas
 
 The allowance text sits right after the model name, and a narrow composer ellipsizes the name rather than the amount. Rows in the `/model` slash command do not go through this slot, so they show no allowance there.
 
+### Data-attribute markers
+
+A model that is unavailable in some countries or regions gets a **warning-triangle icon** after its name. The icon inherits the row's text colour, matching the host's other icons.
+
+In the **Models card list**, resting the pointer on the icon for about half a second shows the model's compliance notes:
+
+- **Region-limited**: the model is unavailable in some countries or regions.
+- **Trains on data**: the provider uses your requests to train models.
+- **Not ZDR**: the provider retains request data; how long varies by provider.
+
+The latter two appear only when the model actually has that attribute, and they never get **their own icons** — stacking several icons in one row hurts scanability.
+
+The session model menu and the composer's model button show the icon too, but offer **no hover text** (those rows are positioned by the host and a plugin popup would be clipped). Open the Models card to read the notes.
+- **The region marker cannot say where**: the official API returns a boolean, never a country list, so the plugin cannot tell whether you are affected. If a model fails locally, the likelier cause is the workspace's **Settings › Privacy › Regions** setting (Europe & United States by default) — a separate mechanism from `limited_regions`.
+
 ## Usage overlay
 
 The card's **Show usage overlay** switch controls the bottom-right usage control and writes the plugin's `showBalanceOverlay` config.
