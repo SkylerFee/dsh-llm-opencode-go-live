@@ -123,17 +123,23 @@ Accepted models are additionally checked for protocol consistency: within one pr
 
 The same endpoint's `go` object also carries three boolean attributes, documented in the official API reference (`console/api/models`):
 
-| Field | Meaning | Marker |
+| Field | Meaning | Surface |
 | --- | --- | --- |
-| `training` | Whether the provider trains models on your requests | "Trains on data" (blue) |
-| `zdr` | Whether retention is zero (Zero Data Retention) | "Not ZDR" (grey) when `false` |
-| `limited_regions` | Whether some countries or regions are refused | "Region-limited" (amber) |
+| `limited_regions` | Whether some countries or regions are refused | A warning-triangle icon after the model name |
+| `training` | Whether the provider trains models on your requests | Hover text only |
+| `zdr` | Whether retention is zero (Zero Data Retention) | Hover text only |
 
-**Only an explicit `true` renders a marker** (`zdr` renders only on an explicit `false`). A missing field means upstream said nothing, which is not the same as "no restriction", so it renders nothing — treating `null` as `false` would over-report.
+**One icon only**: a restricted model gets a 12px warning triangle after its name, with no text label — the model name is the main content of the row and a text badge would widen every line; an icon leaves the row height untouched while still making restricted models scannable.
 
-**Placement**: the Models card model list shows all three markers; the session model menu rows do too, but the **trigger (composer button) shows only "Region-limited"** — space is tightest there, and the training/retention facts are visible in the menu.
+**The icon inherits the parent text colour** (`color: inherit`) rather than carrying a warning colour, so it matches the host's other icons; the cursor is the default arrow instead of `help`, which renders as a question mark on some platforms.
 
-**Hover text**: each marker carries a native `title` explaining the attribute. Plugin-drawn bubbles are deliberately avoided here: a row may show three markers at once, and several bubbles would overlap each other.
+**Hover text is offered only in the Models card list**: it appears after one second of hover, concatenating "region-limited → trains on data → not ZDR" in that order and appending only the attributes actually present; leaving hides it immediately. A plugin-drawn bubble is used instead of a native `title` because the native delay is platform-defined and cannot be set to one second.
+
+**The session menu offers no hover text**: those rows are rendered and positioned by the host, so an absolutely-positioned bubble would be clipped by the host container — the icon is shown alone, and the explanation lives in the Models card.
+
+**Only `limited_regions === true` decides whether the icon renders.** A missing field means upstream said nothing, which is not the same as "no restriction", so it must not over-report; `training` and `zdr` never get their own markers, avoiding icon stacks in a single row.
+
+**Placement**: the Models card list, the session model menu rows and the composer's model button all show the same icon — at 12px it costs no trigger space.
 
 **Independent of allowances**: `parseLimits` collects allowances and attributes separately, so a malformed `monthly_usage` never costs the region marker. Attributes persist with the snapshot and survive a restart.
 

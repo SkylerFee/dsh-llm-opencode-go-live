@@ -91,25 +91,49 @@ async function mountCard(
   runInNewContext(client, sandbox)
   assert.ok(registration, 'client bundle 应通过 __ModuleLoader__ 注册自己')
 
-  const state: unknown[] = []
-  const effects: { deps: unknown[]; dispose?: () => void }[] = []
-  const pending: { index: number; run: () => () => void; deps: unknown[] }[] = []
+  // 与 mountModelLabel 同构：函数组件在 createElement 时展开，hook 按"槽位路径"隔离。
+  // 卡片现在会渲染 RegionLimitedTipMark 这类带 hook 的子组件，索引式 hook 会让
+  // 父卡片与子组件共用计数器，真实 React 会因 hook 数量不一致而崩溃。
+  const hooks = new Map<string, { state: unknown[]; effects: { deps: unknown[]; dispose?: () => void }[] }>()
+  const pending: { run: () => () => void; slot: string; index: number; deps: unknown[] }[] = []
   let cursor = 0
+  let currentSlot = 'card'
+  /** 取当前组件的 hook 槽位，首次出现时创建。 */
+  function slotOf(name: string) {
+    let slot = hooks.get(name)
+    if (slot === undefined) { slot = { state: [], effects: [] }; hooks.set(name, slot) }
+    return slot
+  }
   const React = {
-    createElement: (type: string, props: Record<string, any> | null, ...children: unknown[]): Element => ({
-      type, props: props ?? {}, children,
-    }),
+    createElement: (type: unknown, props: Record<string, any> | null, ...children: unknown[]): any => {
+      if (typeof type === 'function') {
+        const savedSlot = currentSlot
+        const savedCursor = cursor
+        currentSlot = `${savedSlot}/${(type as Function).name || 'anon'}`
+        cursor = 0
+        try {
+          const childArgs = children.length === 0 ? undefined : children.length === 1 ? children[0] : children
+          return (type as Function)({ ...(props ?? {}), children: childArgs })
+        } finally {
+          currentSlot = savedSlot
+          cursor = savedCursor
+        }
+      }
+      return { type, props: props ?? {}, children }
+    },
     useState(initial: unknown) {
+      const slot = slotOf(currentSlot)
       const index = cursor++
-      if (!(index in state)) state[index] = typeof initial === 'function' ? (initial as () => unknown)() : initial
-      return [state[index], (next: any) => { state[index] = typeof next === 'function' ? next(state[index]) : next }]
+      if (!(index in slot.state)) slot.state[index] = typeof initial === 'function' ? (initial as () => unknown)() : initial
+      return [slot.state[index], (next: any) => { slot.state[index] = typeof next === 'function' ? next(slot.state[index]) : next }]
     },
     useEffect(run: () => () => void, deps: unknown[]) {
+      const slot = slotOf(currentSlot)
       const index = cursor++
-      const previous = effects[index]
+      const previous = slot.effects[index]
       if (previous === undefined || deps.some((value, position) => value !== previous.deps[position])) {
         previous?.dispose?.()
-        pending.push({ index, run, deps })
+        pending.push({ run, slot: currentSlot, index, deps })
       }
     },
   }
@@ -168,10 +192,11 @@ async function mountCard(
 
   /** 执行一次渲染，并运行这次渲染新注册的 effect。 */
   function render(): Element {
+    currentSlot = 'card'
     cursor = 0
     const tree = component!({ t: (key: string) => dictionary[key]! })
     for (const next of pending.splice(0)) {
-      effects[next.index] = { deps: next.deps, dispose: next.run() }
+      slotOf(next.slot).effects[next.index] = { deps: next.deps, dispose: next.run() }
     }
     return tree
   }
@@ -753,7 +778,7 @@ test('模型行标签共享一份额度：一次打开菜单只发一次请求�
 
 
 
-test('区域受限模型在选择器里显示受限标识，并带悬浮说明', async () => {
+test('会话页模型行只显示图标，不放悬浮文案', async () => {
   const base = { provider: { id: 'opencode-go-live', name: 'OpenCode Go (Live)' }, resolveText: (text: unknown) => String(text) }
   const mount = await mountModelLabel({
     limits: { muse: { go: 60 } },
@@ -763,16 +788,19 @@ test('区域受限模型在选择器里显示受限标识，并带悬浮说明',
   mount.render({ ...base, model, placement: 'option', selected: false })
   await settle()
   const tree = mount.render({ ...base, model, placement: 'option', selected: false })
-  // 菜单行里三个属性都显示，且区域受限带悬浮说明。
   const marker = find(tree, node => node.props['data-opencode-go-live-trait'] === 'region-limited')
-  assert.ok(marker, '应有区域受限标识')
-  assert.equal(marker.props.title, mount.dictionary.regionLimitedHint, '标识应带悬浮说明')
-  assert.equal(textOf(marker), '区域受限')
-  assert.ok(find(tree, node => node.props['data-opencode-go-live-trait'] === 'training'), '应显示用于训练标识')
-  assert.ok(find(tree, node => node.props['data-opencode-go-live-trait'] === 'no-zdr'), '应显示非零保留标识')
+  assert.ok(marker, '应有区域受限图标')
+  // 视觉上只是一个图标：不平铺文字，也不挂原生 title。
+  assert.equal(textOf(marker), '', '图标不应包含可见文字')
+  assert.ok(find(marker, node => node.type === 'svg'), '应是一个 SVG 图标')
+  assert.equal(marker.props.title, undefined, '宿主容器内的行不挂悬浮说明')
+  // 图标颜色继承父级，与宿主其它图标同一套主题色。
+  assert.equal(marker.props.style.color, 'inherit')
+  // 默认箭头光标：help 光标在部分平台显示为问号。
+  assert.equal(marker.props.style.cursor, 'default')
 })
 
-test('trigger 位置只显示区域受限，避免挤占输入框', async () => {
+test('trigger 位置同样显示图标，不显示文字', async () => {
   const base = { provider: { id: 'opencode-go-live', name: 'OpenCode Go (Live)' }, resolveText: (text: unknown) => String(text) }
   const mount = await mountModelLabel({
     limits: { muse: { go: 60 } },
@@ -782,11 +810,25 @@ test('trigger 位置只显示区域受限，避免挤占输入框', async () => 
   mount.render({ ...base, model, placement: 'trigger', selected: true })
   await settle()
   const tree = mount.render({ ...base, model, placement: 'trigger', selected: true })
-  assert.ok(find(tree, node => node.props['data-opencode-go-live-trait'] === 'region-limited'), 'trigger 应保留区域受限')
-  assert.equal(find(tree, node => node.props['data-opencode-go-live-trait'] === 'training'), undefined,
-    'trigger 不应显示训练标识')
-  assert.equal(find(tree, node => node.props['data-opencode-go-live-trait'] === 'no-zdr'), undefined,
-    'trigger 不应显示非零保留标识')
+  const marker = find(tree, node => node.props['data-opencode-go-live-trait'] === 'region-limited')
+  assert.ok(marker, 'trigger 也应显示图标')
+  assert.equal(textOf(marker), '', 'trigger 的标识不应有文字')
+})
+
+test('只有区域受限才显示图标，训练与保留不单独出标识', async () => {
+  const base = { provider: { id: 'opencode-go-live', name: 'OpenCode Go (Live)' }, resolveText: (text: unknown) => String(text) }
+  // 训练与保留有值但区域不受限：不应有任何图标。
+  const mount = await mountModelLabel({
+    limits: { muse: { go: 60 } },
+    traits: { muse: { training: true, zdr: false, limitedRegions: false } },
+  })
+  const model = { id: 'muse', name: 'Muse Spark 1.3' }
+  mount.render({ ...base, model, placement: 'option', selected: false })
+  await settle()
+  const tree = mount.render({ ...base, model, placement: 'option', selected: false })
+  assert.equal(find(tree, node => node.props['data-opencode-go-live-trait'] !== undefined), undefined,
+    '区域不受限时不应显示图标')
+  assert.equal(textOf(tree), 'Muse Spark 1.3$60/月')
 })
 
 test('没有限制的模型不显示任何标识', async () => {
@@ -814,5 +856,166 @@ test('旧宿主不返回 traits 时不渲染标识，也不报错', async () => 
   const tree = mount.render({ ...base, model, placement: 'option', selected: false })
   assert.equal(find(tree, node => node.props['data-opencode-go-live-trait'] !== undefined), undefined)
   assert.ok(textOf(tree).includes('$60'), '额度仍应正常显示')
+})
+
+
+
+test('Models 卡片列表的受限图标悬停 1 秒才显示说明', async () => {
+  // 以受控时钟验证延迟：原生 title 的延迟不可调，所以这里必须是自绘气泡。
+  const realSetTimeout = globalThis.setTimeout
+  const realClearTimeout = globalThis.clearTimeout
+  let now = 0
+  const timers = new Map<number, { callback: () => void; due: number }>()
+  let nextId = 1
+  ;(globalThis as any).setTimeout = (callback: () => void, delay = 0) => {
+    const id = nextId++
+    timers.set(id, { callback, due: now + delay })
+    return id as unknown as ReturnType<typeof setTimeout>
+  }
+  ;(globalThis as any).clearTimeout = (id: number) => { timers.delete(id) }
+  /** 推进时钟并执行到期回调。 */
+  const advance = (ms: number) => {
+    now += ms
+    for (const [id, timer] of [...timers]) {
+      if (timer.due > now) continue
+      timers.delete(id)
+      timer.callback()
+    }
+  }
+  try {
+    const { render, dictionary } = await mountCard({
+      ok: true, checkedAt: new Date().toISOString(),
+      plans: ['go', 'go-plus', 'go-teams'],
+      limits: { muse: { go: 60 } },
+      traits: { muse: { training: true, zdr: false, limitedRegions: true } },
+      vendors: {},
+    }, undefined, [{ id: 'muse', name: 'Muse Spark 1.3' }])
+    const tree = render()
+    const marker = find(tree, node => node.props['data-opencode-go-live-trait'] === 'region-limited')
+    assert.ok(marker, '卡片列表应显示受限图标')
+    assert.equal(marker.props.style.color, 'inherit', '图标颜色继承父级主题色')
+    assert.equal(marker.props.style.cursor, 'default', '不应使用 help 光标（部分平台显示问号）')
+
+    // 悬停：1 秒之前不出现提示。
+    const wrap = find(tree, node => typeof node.props.onMouseEnter === 'function'
+      && find(node, child => child.props['data-opencode-go-live-trait'] === 'region-limited') !== undefined)
+    assert.ok(wrap, '图标外层应挂悬停处理')
+    wrap.props.onMouseEnter()
+    advance(999)
+    assert.equal(find(render(), node => node.props['data-opencode-go-live-overlay'] === 'trait-tooltip'), undefined,
+      '不足 1 秒不应显示说明')
+
+    // 满 1 秒后出现，且含全部合规信息。
+    advance(1)
+    const tip = find(render(), node => node.props['data-opencode-go-live-overlay'] === 'trait-tooltip')
+    assert.ok(tip, '悬停满 1 秒应显示说明')
+    assert.ok(textOf(tip).includes(dictionary.regionLimitedHint), '应含区域受限说明')
+    assert.ok(textOf(tip).includes(dictionary.traitTrainingHint), '应含训练说明')
+    assert.ok(textOf(tip).includes(dictionary.traitNoZdrHint), '应含保留说明')
+
+    // 移出立即隐藏。
+    wrap.props.onMouseLeave()
+    assert.equal(find(render(), node => node.props['data-opencode-go-live-overlay'] === 'trait-tooltip'), undefined,
+      '移出应立即隐藏')
+  } finally {
+    ;(globalThis as any).setTimeout = realSetTimeout
+    ;(globalThis as any).clearTimeout = realClearTimeout
+  }
+})
+
+
+
+test('卡片列表的说明气泡用 fixed 定位，避免被滚动容器裁剪', async () => {
+  const realSetTimeout = globalThis.setTimeout
+  const realClearTimeout = globalThis.clearTimeout
+  let now = 0
+  const timers = new Map<number, { callback: () => void; due: number }>()
+  let nextId = 1
+  ;(globalThis as any).setTimeout = (callback: () => void, delay = 0) => {
+    const id = nextId++
+    timers.set(id, { callback, due: now + delay })
+    return id as unknown as ReturnType<typeof setTimeout>
+  }
+  ;(globalThis as any).clearTimeout = (id: number) => { timers.delete(id) }
+  /** 推进时钟并执行到期回调。 */
+  const advance = (ms: number) => {
+    now += ms
+    for (const [id, timer] of [...timers]) {
+      if (timer.due > now) continue
+      timers.delete(id)
+      timer.callback()
+    }
+  }
+  try {
+    const { render } = await mountCard({
+      ok: true, checkedAt: new Date().toISOString(),
+      plans: ['go', 'go-plus', 'go-teams'],
+      limits: { muse: { go: 60 } },
+      traits: { muse: { limitedRegions: true } },
+      vendors: {},
+    }, undefined, [{ id: 'muse', name: 'Muse Spark 1.3' }])
+    const tree = render()
+    const wrap = find(tree, node => typeof node.props.onMouseEnter === 'function'
+      && find(node, child => child.props['data-opencode-go-live-trait'] === 'region-limited') !== undefined)
+    assert.ok(wrap, '图标外层应挂悬停处理')
+
+    // 模拟真实布局：图标位于列表中部。
+    wrap.props.onMouseEnter({
+      currentTarget: { getBoundingClientRect: () => ({ top: 100, bottom: 112, left: 200, right: 212 }) },
+    })
+    advance(1000)
+    const tip = find(render(), node => node.props['data-opencode-go-live-overlay'] === 'trait-tooltip')
+    assert.ok(tip, '悬停满 1 秒应显示说明')
+    // 列表是 overflow:auto 的滚动容器，行内 absolute 会被裁掉，必须 fixed。
+    assert.equal(tip.props.style.position, 'fixed', '气泡应使用 fixed 定位')
+    assert.equal(tip.props.style.top, 118, '气泡应贴在图标下方 6px')
+    assert.equal(tip.props.style.left, 200, '气泡应左对齐图标')
+  } finally {
+    ;(globalThis as any).setTimeout = realSetTimeout
+    ;(globalThis as any).clearTimeout = realClearTimeout
+  }
+})
+
+test('拿不到图标位置时退回行内定位，不崩溃', async () => {
+  const realSetTimeout = globalThis.setTimeout
+  const realClearTimeout = globalThis.clearTimeout
+  let now = 0
+  const timers = new Map<number, { callback: () => void; due: number }>()
+  let nextId = 1
+  ;(globalThis as any).setTimeout = (callback: () => void, delay = 0) => {
+    const id = nextId++
+    timers.set(id, { callback, due: now + delay })
+    return id as unknown as ReturnType<typeof setTimeout>
+  }
+  ;(globalThis as any).clearTimeout = (id: number) => { timers.delete(id) }
+  const advance = (ms: number) => {
+    now += ms
+    for (const [id, timer] of [...timers]) {
+      if (timer.due > now) continue
+      timers.delete(id)
+      timer.callback()
+    }
+  }
+  try {
+    const { render } = await mountCard({
+      ok: true, checkedAt: new Date().toISOString(),
+      plans: ['go', 'go-plus', 'go-teams'],
+      limits: { muse: { go: 60 } },
+      traits: { muse: { limitedRegions: true } },
+      vendors: {},
+    }, undefined, [{ id: 'muse', name: 'Muse Spark 1.3' }])
+    const tree = render()
+    const wrap = find(tree, node => typeof node.props.onMouseEnter === 'function'
+      && find(node, child => child.props['data-opencode-go-live-trait'] === 'region-limited') !== undefined)
+    // 无布局环境：事件里没有 currentTarget。
+    wrap.props.onMouseEnter({})
+    advance(1000)
+    const tip = find(render(), node => node.props['data-opencode-go-live-overlay'] === 'trait-tooltip')
+    assert.ok(tip, '仍应显示说明')
+    assert.equal(tip.props.style.position, 'absolute', '无位置信息时退回行内定位')
+  } finally {
+    ;(globalThis as any).setTimeout = realSetTimeout
+    ;(globalThis as any).clearTimeout = realClearTimeout
+  }
 })
 

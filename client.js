@@ -81,6 +81,10 @@ window.__ModuleLoader__.load({
     const DRAG_CLICK_SUPPRESS_MS = 250
     /** 悬停多久才显示按钮提示：既能避免掠过的指针弹出提示，又比原生 title 的约 1 秒快。 */
     const TOOLTIP_DELAY_MS = 220
+    /** 区域受限说明的悬停延迟：1 秒，与原生提示的节奏一致，避免掠过就弹。 */
+    const TRAIT_TIP_DELAY_MS = 1000
+    /** 各模型行挂起中的属性提示定时器，按模型 id 隔离实例。 */
+    const traitTipTimers = new Map()
     /**
      * 各提示按钮挂起中的定时器，按提示文案区分实例。
      * 同一悬浮窗同时存在多个提示按钮，用单个全局句柄会互相取消对方的定时器
@@ -240,10 +244,9 @@ window.__ModuleLoader__.load({
         limHint: '额度是该模型每月的等值用量刻度，不是账户余额；用满即为该档上限。',
         regionLimited: '区域受限',
         regionLimitedHint: '该模型在部分国家或地区不可用；具体范围由提供方决定，插件无法得知。',
-        traitTraining: '用于训练',
-        traitTrainingHint: '提供方会把你的请求内容用于训练模型。',
-        traitNoZdr: '非零保留',
-        traitNoZdrHint: '提供方会保留请求数据；保留时长因提供方而异。',
+        // 悬浮说明里逐条附上其他属性，让一个感叹号承载全部合规信息。
+        traitTrainingHint: '用于训练：提供方会把你的请求内容用于训练模型。',
+        traitNoZdrHint: '非零保留：提供方会保留请求数据，保留时长因提供方而异。',
         vendorOther: '其他',
         limitPlanLabel: '模型选择器额度档位',
         limitPlanHint: '只用于会话页模型选择器；Models 页的模型列表仍并列显示三档。',
@@ -280,10 +283,8 @@ window.__ModuleLoader__.load({
         limHint: 'Allowances are each model\'s monthly equivalent-usage scale, not an account balance; using it up reaches that tier\'s cap.',
         regionLimited: 'Region-limited',
         regionLimitedHint: 'This model is unavailable in some countries or regions. The provider decides the scope; the plugin cannot know it.',
-        traitTraining: 'Trains on data',
-        traitTrainingHint: 'The provider uses your requests to train models.',
-        traitNoZdr: 'Not ZDR',
-        traitNoZdrHint: 'The provider retains request data; how long varies by provider.',
+        traitTrainingHint: 'Trains on data: the provider uses your requests to train models.',
+        traitNoZdrHint: 'Not ZDR: the provider retains request data; how long varies by provider.',
         vendorOther: 'Other',
         limitPlanLabel: 'Model selector quota tier',
         limitPlanHint: 'Applies to the session model selector only; the Models page list still shows all three tiers.',
@@ -346,61 +347,137 @@ window.__ModuleLoader__.load({
       }, model.name),
       badge !== null && placement !== 'trigger' ? ' ' : null,
       badge !== null && placement !== 'trigger' ? badge : null,
+      // 区域受限图标紧跟模型名：它是合规提示，应比额度更靠近名称。
+      // 三个位置都显示——图标只有 12px，不会挤占 trigger 的空间。
+      h('span', { style: { marginLeft: 4, flex: 'none' } }, h(RegionLimitedMark, { traits, t })),
       quota === null ? null : h('span', {
         style: { flex: 'none', marginLeft: 4, color: 'var(--dsw-alias-label-tertiary)' },
-      }, quota),
-      // 属性标识放在最后：它比额度更次要，但比额度更该被看见（合规信息）。
-      // trigger 位置空间最紧，只显示区域受限——训练与保留信息在菜单里能看到。
-      (() => {
-        const shown = placement === 'trigger'
-          ? (traits !== undefined && traits.limitedRegions === true ? { limitedRegions: true } : undefined)
-          : traits
-        if (shown === undefined) return null
-        return h('span', { style: { marginLeft: 4, flex: 'none' } }, h(TraitMarkers, { traits: shown, t }))
-      })())
+      }, quota))
     }
 
     /**
-     * 数据属性标识：区域受限、用于训练、非零保留。
+     * 三角感叹号图标：只画轮廓与感叹号，颜色由调用方通过 currentColor 决定。
      *
-     * 三个标识共用一种渲染：小号胶囊 + 悬停气泡。用原生 `title` 而不是自绘气泡，
-     * 因为这里可能同时出现多个标识，自绘气泡会互相遮挡；原生提示虽然慢一些，
-     * 但不需要管理多个实例的定时器。
+     * 视觉上刻意保持单色细线，与模型名的字重接近，避免在列表里抢注意力。
+     * @returns 12px 的 SVG 节点。
+     */
+    function warningTriangleIcon() {
+      return h('svg', {
+        width: 12, height: 12, viewBox: '0 0 24 24',
+        'aria-hidden': 'true', focusable: 'false',
+        style: { display: 'block' },
+      },
+      h('path', {
+        d: 'M12 3.5 2.5 20h19L12 3.5Z',
+        fill: 'none', stroke: 'currentColor', strokeWidth: 2,
+        strokeLinejoin: 'round',
+      }),
+      h('path', { d: 'M12 9.5v4.5', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' }),
+      h('circle', { cx: 12, cy: 17, r: 1.1, fill: 'currentColor' }))
+    }
+
+    /**
+     * 区域受限标记的图标：颜色继承所在行的文字色。
      *
-     * 只渲染**明确为 true** 的属性：字段缺失表示上游没说，不能当成「没有限制」
-     * 显示，也不能当成「有限制」误报。
+     * 刻意不指定颜色：受限只是提示，不该比模型名更抢眼，也要与宿主其它图标
+     * 保持同一套主题色。`currentColor` 让 SVG 自动跟随父级文字色。
+     * @param props.label - 读屏文案。
+     * @returns 内联图标节点。
+     */
+    function RegionLimitedIcon({ label }) {
+      return h('span', {
+        'aria-label': label, role: 'img',
+        'data-opencode-go-live-trait': 'region-limited',
+        style: {
+          display: 'inline-flex', alignItems: 'center', flex: 'none',
+          // 继承父级颜色：与宿主同套主题色，不自带警示色。
+          color: 'inherit',
+          // 默认箭头光标：help 光标在某些平台显示为问号，而这里只是提示性图标。
+          cursor: 'default',
+        },
+      }, warningTriangleIcon())
+    }
+
+    /**
+     * 区域受限标记（仅图标，无提示）。
+     *
+     * 会话页的模型行由宿主渲染与定位，插件挂的绝对定位气泡会被宿主容器裁剪，
+     * 因此那里只出图标；确认方式是把模型选到输入框后在 Models 卡片里看说明。
      * @param props.traits - 该模型的数据属性。
      * @param props.t - 本地化函数。
-     * @returns 标识行；没有任何属性时返回 null。
+     * @returns 图标节点；区域不受限或属性缺失时返回 null。
      */
-    function TraitMarkers({ traits, t }) {
-      if (traits === undefined) return null
-      const markers = []
-      if (traits.limitedRegions === true) {
-        markers.push(h('span', {
-          key: 'region', title: t('regionLimitedHint'),
-          'data-opencode-go-live-trait': 'region-limited',
-          style: { ...TRAIT_MARKER_STYLE, ...TRAIT_TONE_STYLES.warning },
-        }, t('regionLimited')))
+    function RegionLimitedMark({ traits, t }) {
+      if (traits === undefined || traits.limitedRegions !== true) return null
+      return h(RegionLimitedIcon, { label: t('regionLimited') })
+    }
+
+
+
+    /**
+     * 区域受限标记（图标 + 自绘悬浮说明），用于 Models 卡片的模型列表。
+     *
+     * 用自绘气泡而不是原生 `title`：原生提示的延迟由平台决定、无法调整，
+     * 这里需要稳定的 1 秒；并且卡片列表是插件自己的容器，气泡不会被裁剪。
+     *
+     * 延迟与出现条件：
+     * - 悬停满 `TRAIT_TIP_DELAY_MS` 才出现，掠过的指针不弹提示；
+     * - 移出立即隐藏，避免残留；
+     * - 提示用 `pointerEvents: none`，不参与命中，也不撑开列表行。
+     * @param props.traits - 该模型的数据属性。
+     * @param props.t - 本地化函数。
+     * @param props.modelId - 模型 id，用于隔离各行的定时器。
+     * @returns 图标与提示节点；区域不受限或属性缺失时返回 null。
+     */
+    function RegionLimitedTipMark({ traits, t, modelId }) {
+      // 悬停后记录图标在屏幕上的位置：气泡用 fixed 定位，才能逃出列表的滚动裁剪。
+      const [anchor, setAnchor] = React.useState(null)
+      // hooks 必须在条件 return 之前调用，保证各次渲染的 hook 数量一致。
+      const timerKey = `trait:${modelId}`
+      const cancel = () => {
+        const timer = traitTipTimers.get(timerKey)
+        if (timer === undefined) return
+        clearTimeout(timer)
+        traitTipTimers.delete(timerKey)
       }
-      if (traits.training === true) {
-        markers.push(h('span', {
-          key: 'training', title: t('traitTrainingHint'),
-          'data-opencode-go-live-trait': 'training',
-          style: { ...TRAIT_MARKER_STYLE, ...TRAIT_TONE_STYLES.info },
-        }, t('traitTraining')))
-      }
-      if (traits.zdr === false) {
-        markers.push(h('span', {
-          key: 'zdr', title: t('traitNoZdrHint'),
-          'data-opencode-go-live-trait': 'no-zdr',
-          style: { ...TRAIT_MARKER_STYLE, ...TRAIT_TONE_STYLES.neutral },
-        }, t('traitNoZdr')))
-      }
-      if (markers.length === 0) return null
+      // 卸载时清掉挂起的定时器，避免组件已消失才触发 setState。
+      React.useEffect(() => () => { cancel() }, [])
+      if (traits === undefined || traits.limitedRegions !== true) return null
+      // 说明按「区域受限 → 训练 → 保留」拼接，只附加确切的属性。
+      const lines = [`${t('regionLimited')}：${t('regionLimitedHint')}`]
+      if (traits.training === true) lines.push(t('traitTrainingHint'))
+      if (traits.zdr === false) lines.push(t('traitNoZdrHint'))
       return h('span', {
-        style: { display: 'inline-flex', alignItems: 'center', gap: 3, flex: 'none' },
-      }, ...markers)
+        style: { ...tipWrapStyle, marginLeft: 6 },
+        onMouseEnter: event => {
+          cancel()
+          // 读取图标位置；拿不到（测试替身或无布局环境）时退回行内定位。
+          const rect = typeof event?.currentTarget?.getBoundingClientRect === 'function'
+            ? event.currentTarget.getBoundingClientRect()
+            : null
+          const measured = rect === null
+            ? null
+            : { top: rect.bottom + 6, left: rect.left }
+          traitTipTimers.set(timerKey, setTimeout(() => setAnchor(measured ?? {}), TRAIT_TIP_DELAY_MS))
+        },
+        onMouseLeave: () => { cancel(); setAnchor(null) },
+      },
+      h(RegionLimitedIcon, { label: t('regionLimited') }),
+      anchor === null
+        ? null
+        : h('span', {
+          role: 'tooltip',
+          'data-opencode-go-live-overlay': 'trait-tooltip',
+          style: {
+            ...tipBubbleBaseStyle,
+            // 多条说明需要换行，基础样式里的 nowrap 会让文字冲出屏幕。
+            whiteSpace: 'normal', width: 'max-content', maxWidth: 280,
+            // fixed 定位：卡片列表是 overflow:auto 的滚动容器，行内绝对定位会被裁剪。
+            ...(anchor.top === undefined
+              ? { position: 'absolute', ...tipPlacementStyle }
+              : { position: 'fixed', top: anchor.top, left: anchor.left }),
+          },
+        }, lines.map((line, index) => h('div', { key: index }, line))))
     }
 
     /**
@@ -807,27 +884,6 @@ window.__ModuleLoader__.load({
       warning: {
         background: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent)',
         color: 'var(--dsw-alias-state-warn-primary)',
-      },
-    }
-    /** 数据属性标识的几何：比宿主角标更小，避免抢占模型名的空间。 */
-    const TRAIT_MARKER_STYLE = {
-      display: 'inline-flex', alignItems: 'center', borderRadius: 4,
-      padding: '0 4px', fontSize: 10, lineHeight: '15px', fontWeight: 500,
-      whiteSpace: 'nowrap', flex: 'none', cursor: 'help',
-    }
-    /** 三种属性各自的配色；复用主题语义色，深浅主题都跟随。 */
-    const TRAIT_TONE_STYLES = {
-      warning: {
-        background: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent)',
-        color: 'var(--dsw-alias-state-warn-primary)',
-      },
-      info: {
-        background: 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent)',
-        color: 'var(--dsw-alias-state-business-primary)',
-      },
-      neutral: {
-        background: 'var(--dsw-alias-bg-module-platform)',
-        color: 'var(--dsw-alias-label-secondary)',
       },
     }
     /** 宿主角标胶囊的基础几何：与宿主 Tag 一致，保证非本插件的模型看起来没变。 */
@@ -1448,9 +1504,10 @@ window.__ModuleLoader__.load({
                           group.models.map(model => h('li', { key: model.id, style: { marginBottom: 2 } },
                             // 只显示人类可读名：id 与 name 几乎总是同义。
                             model.name,
-                            // 数据属性标识紧跟名称：合规信息比额度更该被先看到。
-                            quota === null ? null : h('span', { style: { marginLeft: 6 } },
-                              h(TraitMarkers, { traits: quota.traits?.[model.id], t })),
+                            // 区域受限图标紧跟名称：合规信息比额度更该被先看到。
+                            quota === null ? null : h(RegionLimitedTipMark, {
+                              traits: quota.traits?.[model.id], t, modelId: model.id,
+                            }),
                             quota === null || quota.limits[model.id] === undefined
                               ? null
                               : h('div', {
