@@ -216,7 +216,10 @@ window.__ModuleLoader__.load({
     const tipBubbleBaseStyle = {
       position: 'absolute', zIndex: 2147483000, pointerEvents: 'none',
       padding: '3px 7px', borderRadius: 6, fontSize: 11, lineHeight: 1.4, whiteSpace: 'nowrap',
-      background: 'var(--dsw-alias-bg-layer-3)', color: 'var(--dsw-alias-label-primary)',
+      // 用宿主 Tooltip 的专用配色，而不是 bg-layer-3：后者与卡片背景同色，
+      // 气泡看起来像"没有背景"、文字直接压在下层内容上。tooltip-bg 是深色实心底，
+      // 浅色与深色主题下都与所在面板形成明确反差。
+      background: 'var(--dsw-alias-tooltip-bg)', color: 'var(--dsw-alias-tooltip-label)',
       border: '0.5px solid var(--dsw-alias-border-l3)',
       boxShadow: '0 4px 12px rgba(0, 0, 0, 0.18)',
     }

@@ -968,6 +968,9 @@ test('卡片列表的说明气泡用 fixed 定位，避免被滚动容器裁剪'
     assert.ok(tip, '悬停满 1 秒应显示说明')
     // 列表是 overflow:auto 的滚动容器，行内 absolute 会被裁掉，必须 fixed。
     assert.equal(tip.props.style.position, 'fixed', '气泡应使用 fixed 定位')
+    // 背景必须用宿主 tooltip 专用色：bg-layer-3 与卡片同色，气泡会像没有背景。
+    assert.equal(tip.props.style.background, 'var(--dsw-alias-tooltip-bg)', '气泡应使用不透明的 tooltip 背景')
+    assert.equal(tip.props.style.color, 'var(--dsw-alias-tooltip-label)', '气泡文字用 tooltip 前景色')
     assert.equal(tip.props.style.top, 118, '气泡应贴在图标下方 6px')
     assert.equal(tip.props.style.left, 200, '气泡应左对齐图标')
   } finally {
