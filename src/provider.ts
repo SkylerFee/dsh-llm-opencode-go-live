@@ -7,7 +7,13 @@ import type { CatalogSnapshot } from './store.js'
 /** 动态路由固定身份。 */
 export const ROUTE_ID = 'opencode-go-live'
 export const DISPLAY_NAME = 'OpenCode Go (Live)'
-type SupportedModel = Model<'openai-responses' | 'openai-completions' | 'anthropic-messages'>
+/**
+ * pi-ai 请求层接受的模型类型。
+ *
+ * 不在这里枚举协议：`Api` 在 pi-ai 里是开放字符串，协议集合随版本演进
+ * （1.9.0 起新增 `google-generative-ai`）。写死协议联合会让新增协议的模型
+ * 在类型层被挡下，而运行时 pi-ai 本来就能发。
+ */
 
 /** 直接注册到 Harness `ctx.llm` 的适配器所需的密钥解析器。 */
 export type ApiKeyResolver = () => Promise<string>
@@ -28,12 +34,16 @@ function withSessionHeader<T extends StreamOptions>(options: T | undefined): T |
  * @returns 使用内置 mixed-API 传输实现的动态 Provider。
  */
 export function createDynamicProvider(models: readonly Model<Api>[]): Provider {
-  const base = opencodeGoProvider()
-  const requestModel = (model: Model<Api>): SupportedModel => ({
+  // pi-ai 1.1.0 把 opencodeGoProvider() 的返回类型收窄到它当时声明的三种协议，
+  // 但 pi-ai 的 Api 是开放字符串，新版本会引入新协议（1.9.0 的 google-generative-ai）。
+  // 这里按 Provider<Api> 使用：协议合法性由 policy.ts 的 SUPPORTED_APIS 在运行时
+  // 依当前 pi-ai 派生判定，而不是在类型层写死一份会过期的清单。
+  const base = opencodeGoProvider() as unknown as Provider<Api>
+  const requestModel = (model: Model<Api>): Model<Api> => ({
     ...model,
     // 保留 live 路由给 Harness 解析；pi-ai 请求层需要 OpenCode Go 身份来启用兼容处理。
     provider: 'opencode-go',
-  } as SupportedModel)
+  })
   return {
     id: ROUTE_ID,
     name: DISPLAY_NAME,
@@ -62,14 +72,46 @@ const DEFAULT_RETRY_POLICY: ResolvedPiAiProviderProfile['retryPolicy'] = Object.
   jitterRatio: 0.1,
 })
 
+/**
+ * 图片请求预算。
+ *
+ * `ResolvedPiAiProviderProfile` 是宿主适配器的**内部**类型：插件手写一个完整字面量
+ * 就意味着宿主每加一个必填字段都要人肉跟进一次。0.3 新增了 `maxRequestImages`、
+ * `imageOffloadCountQuantum`、`requestImageBudgetCount` 三个必填项，缺失时宿主不会
+ * 报错——`Math.floor(maxRequestImageBytes / undefined / 4)` 会算出 `NaN`，图片预算
+ * 判定静默失效。因此这里显式写全，并由 `tests/profile-shape.spec.ts` 守住。
+ *
+ * 取值沿用宿主内置适配器的默认值（`dsh-llm-pi-ai` 的 `config.ts`）；宿主没有通过
+ * 包入口导出这些常量，所以只能在本模块重述，并由测试比对。
+ */
+export const IMAGE_BUDGET = Object.freeze({
+  /** 一次请求最多保留多少张图片；超出后卸载最旧的若干张。 */
+  maxRequestImages: 50,
+  /** 一次数量溢出卸载多少张，避免每来一张就重写一次请求前缀。 */
+  imageOffloadCountQuantum: 10,
+  /** 聚合字节预算的等分数，用于推导单图硬上限。 */
+  requestImageBudgetCount: 20,
+  /** 总像素预算；保留完整的 2048px 归一化附件。 */
+  requestImagePixelBudget: 2048 * 2048,
+  /** 单图硬上限的兜底值（base64 编码前）。 */
+  maxImageBytes: 1024 * 1024,
+  /** 单张图片请求级 base64 载荷上限。 */
+  maxRequestImageBytes: 20 * 1024 * 1024,
+  /** Provider 空闲超时：超过该时长没有数据就判定连接僵死。 */
+  streamIdleTimeoutMs: 300_000,
+})
+
 function profileFor(models: readonly Model<Api>[]): ResolvedPiAiProviderProfile {
   return {
     provider: ROUTE_ID,
     displayName: DISPLAY_NAME,
-    streamIdleTimeoutMs: 300_000,
-    maxRequestImageBytes: 20 * 1024 * 1024,
-    requestImagePixelBudget: 2048 * 2048,
-    requestImageMaxBytes: 1024 * 1024,
+    streamIdleTimeoutMs: IMAGE_BUDGET.streamIdleTimeoutMs,
+    maxRequestImageBytes: IMAGE_BUDGET.maxRequestImageBytes,
+    requestImagePixelBudget: IMAGE_BUDGET.requestImagePixelBudget,
+    maxRequestImages: IMAGE_BUDGET.maxRequestImages,
+    imageOffloadCountQuantum: IMAGE_BUDGET.imageOffloadCountQuantum,
+    requestImageBudgetCount: IMAGE_BUDGET.requestImageBudgetCount,
+    maxImageBytes: IMAGE_BUDGET.maxImageBytes,
     retryPolicy: DEFAULT_RETRY_POLICY,
     piProvider: createDynamicProvider(models),
     modelErrors: new Map(),

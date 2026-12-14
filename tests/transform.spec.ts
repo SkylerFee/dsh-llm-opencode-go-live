@@ -1,8 +1,10 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
+import { opencodeGoProvider } from '@earendil-works/pi-ai/providers/opencode-go'
 import { OpenCodeGoLiveRuntime } from '../src/index.js'
 import { resolveConfig } from '../src/config.js'
 import { createDynamicAdapter, createDynamicProvider, ROUTE_ID } from '../src/provider.js'
+import { OPEN_CODE_GO_POLICIES } from '../src/policy.js'
 import type { SourceProvider } from '../src/source.js'
 import { MemoryCatalogStore } from '../src/store.js'
 import { transformProvider } from '../src/transform.js'
@@ -24,9 +26,13 @@ test('远端目录决定成员，未知模型使用通用协议策略', () => {
   })
   assert.equal(result.models.length, 2)
   assert.equal(result.models[0]?.api, 'openai-completions')
-  assert.deepEqual(result.models[0]?.input, ['text'])
+  // 该 id 不在 pi-ai 当前模型表里，走默认策略；默认策略不声明 input，
+  // 因此来源声明的输入模态被完整保留（策略表不越权收窄来源能力）。
+  assert.deepEqual(result.models[0]?.input, ['text', 'image'])
   assert.equal(result.models[1]?.id, 'future-model')
   assert.equal(result.models[1]?.api, 'openai-completions')
+  // 默认策略同样不声明 input，来源也没声明，于是退化为纯文本。
+  assert.deepEqual(result.models[1]?.input, ['text'])
   assert.deepEqual(result.diagnostics.map(item => item.code), ['INVALID_LIMIT', 'DEPRECATED_MODEL'])
 })
 
@@ -43,6 +49,17 @@ test('使用 pi-ai 策略基线保留三类 OpenCode Go 协议', () => {
     ['minimax-m3', 'anthropic-messages'],
     ['qwen3.8-flash', 'anthropic-messages'],
   ])
+})
+
+test('策略表收录 pi-ai 模型表里出现的每一种协议', async () => {
+  // 这条用例锁住「策略表跟随 pi-ai 演进」这个契约。插件曾把协议清单硬编码成三种，
+  // 而 pi-ai 1.9.0 引入了 google-generative-ai，导致该协议的模型被静默降级到
+  // 通用 Completions 并指向错误端点——目录照常显示，请求却发错了地方。
+  const modelApis = new Set(opencodeGoProvider().getModels().map(model => model.api))
+  const policyApis = new Set(Object.values(OPEN_CODE_GO_POLICIES).map(policy => policy.api))
+  for (const api of modelApis) {
+    assert.ok(policyApis.has(api), `pi-ai 模型表声明了协议 ${api}，策略表却没有收录它`)
+  }
 })
 
 test('转换阶段保留来源顺序，排序交给运行时', () => {

@@ -10,11 +10,22 @@ DeepSeek Harness 的 OpenCode Go 动态模型目录插件。它从 Models.dev �
 
 **运行环境**：Node.js 22.19 及以上（pi-ai 声明的最低版本）、pnpm，以及 DeepSeek Harness 0.1.7-rc.1 及以上。
 
-**peer 依赖**：`@deepseek-ai/cordis` `~4.0.4 || ~4.0.5-alpha.1`，以及 `@deepseek-ai/dsh-credentials`、`@deepseek-ai/dsh-llm`、`@deepseek-ai/dsh-llm-pi-ai`、`@deepseek-ai/dsh-settings` 的 `>=0.1.7-rc.1`。这四个 harness peer 只声明下限。
+**peer 依赖**：`@deepseek-ai/cordis` `~4.0.4 || ~4.0.5-alpha.1 || ~4.1.0 || ~4.2.0-alpha.1`，以及 `@deepseek-ai/dsh-credentials`、`@deepseek-ai/dsh-llm`、`@deepseek-ai/dsh-llm-pi-ai`、`@deepseek-ai/dsh-settings` 的 `>=0.1.7-rc.1`。这四个 harness peer 只声明下限。
 
-宿主用 `semver.satisfies(version, range, { includePrerelease: true })` 判定，预发布与正式版按同一规则比较，因此后续任何版本——包括新开 patch 线的预发布——都自动落在范围内，无需再补分支。这个取舍是刻意的：没有上界也意味着未来的 `0.3.0` 或 `1.0.0` 宿主不会被拦下；需要停留在 0.2 线时应改为固定插件版本。`@deepseek-ai/cordis` 保留上界，因为那边的大版本变动属于协议变更，不是例行升级。插件接入的图片输入钩子由这些版本提供。
+宿主用 `semver.satisfies(version, range, { includePrerelease: true })` 判定，预发布与正式版按同一规则比较。四个 harness peer 没有上界，版本通过检查不代表实际接口一定兼容。Cordis 保留上界，因为那边的大版本变动属于协议变更；范围逐条列出宿主实际发布过的版本线（`~4.1.0` 对应 dsh 0.2.2-rc.1 至 0.2.3-alpha.1，`~4.2.0-alpha.1` 对应 0.2.3-alpha.2 至 0.2.3-alpha.4——只写 `~4.2.0` 会把这些预发布漏掉）。插件接入的图片输入钩子由这些版本提供。
 
-**pi-ai**：宿主还需提供 `@earendil-works/pi-ai` `^0.87.1 || ^1.0.0`。DSH 在运行时将该 peer 解析到宿主的 pi-ai，链接源码目录安装时也适用；该范围同时覆盖 0.87.1 线和宿主实际提供的 1.x 构建（1.0.2、1.1.0）。插件保留 pi-ai `1.1.0` 开发依赖，用于自身构建和测试。
+**开发依赖与宿主同版**：五个 harness 包（含 `@deepseek-ai/cordis`）的 `devDependencies` 钉在当前宿主线上（5 个 0.3.0-rc.1 与 cordis 4.2.0），并由测试守住「四个 harness peer 必须同版」。这不是洁癖：插件手写构造了宿主适配器的内部结构（`ResolvedPiAiProviderProfile`、`PiAiAdapterOptions`），只有当 devDependency 与宿主同版时，`tsc` 才会用宿主真实的类型声明检查这些字面量。版本一旦落后，编译器就看不见宿主新增的必填字段——0.3 新增的 `maxRequestImages`、`imageOffloadCountQuantum`、`requestImageBudgetCount` 就是这么漏掉的：缺失时 `Math.floor(maxRequestImageBytes / undefined / 4)` 得到 `NaN`，图片预算判定静默失效，不报错、不崩溃，只是行为错。升级 devDependency 后，同一处缺失会变成 `TS2741 Property ... is missing`。
+
+**pi-ai**：宿主还需提供 `@earendil-works/pi-ai` `^0.87.1 || ^1.0.0`。DSH 在运行时将该 peer 解析到宿主的 pi-ai，链接源码目录安装时也适用；该范围同时覆盖 0.87.1 线和宿主实际提供的 1.x 构建（1.0.2、1.1.0、1.9.0）。插件保留 pi-ai `1.9.0` 作为开发依赖，与当前宿主线对齐：策略表由 pi-ai 模型目录派生，钉住旧版会让宿主新增的协议被静默降级（1.9.0 新增了 `google-generative-ai`）。
+
+**宿主 API 迁移**：插件用到两个在宿主版本线之间迁过位置的 API，均按能力探测而不是按版本号分支：
+
+| 能力 | 较早的宿主 | 较新的宿主 |
+| --- | --- | --- |
+| API Key 合法性 | `dsh-llm` 的 `assertUsableApiKey(raw, pkg, ref)`（至 0.2.2-rc.1） | `dsh-credentials` 的 `normalizeApiKey(raw)`（0.2.3-alpha.1 起） |
+| 客户端模型目录 | `remote.session.modelCatalog()`（至 0.2.3-alpha.3） | `remote.models.catalog()`（0.2.3-alpha.4 起） |
+
+已发布的宿主不存在「两边都有」或「两边都没有」的情况，因此这两个分支覆盖了整条版本线。
 
 推荐从 npm 安装，使用已安装的 `dsh` CLI 将插件加入 Web profile：
 

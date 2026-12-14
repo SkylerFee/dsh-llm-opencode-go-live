@@ -1201,9 +1201,32 @@ window.__ModuleLoader__.load({
       })
     }
 
+    /**
+     * 选取当前宿主可用的目录读取器。
+     *
+     * 目录归属在宿主 0.2.3-alpha.4 从 `session.modelCatalog()` 迁到 `models.catalog()`，
+     * 且两边不同时存在。按方法是否存在逐个探测，而不是「有 remote.models 就一定用
+     * 它」——命名空间挂载了但方法缺失（版本错配、访问策略裁剪）时，那样会直接抛错。
+     * 两个都没有时返回 null，由调用方给出一条明确的错误文案。
+     */
+    function pickCatalogReader(ctx) {
+      const models = typeof ctx.get === 'function' ? ctx.get('remote.models') : undefined
+      if (typeof models?.catalog === 'function') return () => models.catalog()
+      const session = ctx.remote.session
+      if (typeof session?.modelCatalog === 'function') return () => session.modelCatalog()
+      return null
+    }
+
     /** 从宿主读取凭据引用、密钥状态、当前模型目录与展示开关。 */
     function readProvider(ctx, t) {
-      return Promise.all([ctx.remote.settings.describe(), ctx.remote.session.modelCatalog()]).then(async ([settings, catalog]) => {
+      const readCatalog = pickCatalogReader(ctx)
+      const catalogRequest = readCatalog === null
+        ? Promise.resolve({
+            ok: false,
+            error: { code: 'NO_CATALOG', message: 'host exposes neither remote.models.catalog nor remote.session.modelCatalog' },
+          })
+        : readCatalog()
+      return Promise.all([ctx.remote.settings.describe(), catalogRequest]).then(async ([settings, catalog]) => {
         const namespace = settings.ok ? settings.value.namespaces.find(item => item.ns === NS) : undefined
         const ref = namespace && typeof namespace.value?.apiKeyEnv === 'string'
           ? namespace.value.apiKeyEnv : null

@@ -1,8 +1,15 @@
 import { opencodeGoProvider } from '@earendil-works/pi-ai/providers/opencode-go'
 import type { Api, Model, ModelThinkingLevel } from '@earendil-works/pi-ai'
 
-/** OpenCode Go 支持的 pi-ai 传输协议。 */
-export type OpenCodeGoApi = 'openai-responses' | 'openai-completions' | 'anthropic-messages'
+/**
+ * OpenCode Go 实际承载的 pi-ai 传输协议。
+ *
+ * `Api` 在 pi-ai 里是开放字符串，协议集合随 pi-ai 版本演进（1.9.0 起新增
+ * `google-generative-ai`）。因此这里不枚举具体协议，而是直接沿用 pi-ai 的
+ * `Api`：新增协议只要 pi-ai 模型表声明了它，策略表就跟着收录，不会因为一份
+ * 静态清单过期而把模型悄悄降级到通用 Completions。
+ */
+export type OpenCodeGoApi = Api
 
 /** 一个模型的受版本控制调用策略。 */
 export interface OpenCodeGoPolicy {
@@ -26,14 +33,36 @@ const DEFAULT_POLICY: OpenCodeGoPolicy = Object.freeze({
   supportsTools: false,
 })
 
-const SUPPORTED_APIS: readonly OpenCodeGoApi[] = [
-  'openai-responses',
-  'openai-completions',
-  'anthropic-messages',
-]
+/**
+ * pi-ai OpenCode Go Provider 声明自己实现的协议集合。
+ *
+ * 从 provider 的 `api` 映射派生而不是读模型表：模型表只说明当前有哪些模型，
+ * provider 的映射才说明这套传输实现真的支持哪些协议。拿不到映射（pi-ai 内部
+ * 结构变化）时退回模型表里出现过的协议，仍然避免硬编码。
+ * @returns 该 Provider 支持的协议名集合；无法判定时为空集合。
+ */
+function supportedApis(): ReadonlySet<string> {
+  const provider = opencodeGoProvider() as unknown as {
+    api?: unknown
+    getModels(): readonly { api: string }[]
+  }
+  const declared = provider.api
+  if (typeof declared === 'object' && declared !== null) {
+    const keys = Object.keys(declared).filter(key => key.length > 0)
+    if (keys.length > 0) return new Set(keys)
+  }
+  return new Set(provider.getModels().map(model => model.api))
+}
 
+const SUPPORTED_APIS: ReadonlySet<string> = supportedApis()
+
+/**
+ * 判断某协议是否由当前 pi-ai 的 OpenCode Go 实现承载。
+ * @param api - 待判定的协议名。
+ * @returns 该协议受支持时为 true。
+ */
 function isSupportedApi(api: string): api is OpenCodeGoApi {
-  return SUPPORTED_APIS.includes(api as OpenCodeGoApi)
+  return SUPPORTED_APIS.has(api)
 }
 
 function policyFromModel(model: Model<Api>): OpenCodeGoPolicy | undefined {
@@ -94,6 +123,7 @@ export function isPolicyConsistent(api: OpenCodeGoApi, baseUrl: string): boolean
   for (const policy of Object.values(OPEN_CODE_GO_POLICIES)) {
     if (policy.api === api) return policy.baseUrl === baseUrl
   }
+  // 走到这里说明策略表里没有任何模型使用该协议：该组合没有已知端点支撑。
   return false
 }
 

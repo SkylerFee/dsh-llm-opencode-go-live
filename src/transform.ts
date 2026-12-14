@@ -1,7 +1,6 @@
 import type { Api, Model } from '@earendil-works/pi-ai'
 import { apiOf, isPolicyConsistent, policyFor } from './policy.js'
 import { vendorOf } from './vendor.js'
-import type { OpenCodeGoApi } from './policy.js'
 import type { SourceModel, SourceProvider } from './source.js'
 
 /** 单条目录诊断。 */
@@ -117,12 +116,11 @@ export function transformProvider(provider: SourceProvider): TransformResult {
  * @returns 分组歧义诊断；组合一致时为空数组。
  */
 function policyGroupDiagnostics(models: readonly Model<Api>[]): CatalogDiagnostic[] {
-  const endpoints = new Map<OpenCodeGoApi, Set<string>>()
+  const endpoints = new Map<string, Set<string>>()
   for (const model of models) {
-    const api = model.api as OpenCodeGoApi
-    const set = endpoints.get(api) ?? new Set<string>()
+    const set = endpoints.get(model.api) ?? new Set<string>()
     set.add(model.baseUrl)
-    endpoints.set(api, set)
+    endpoints.set(model.api, set)
   }
   const diagnostics: CatalogDiagnostic[] = []
   for (const [api, urls] of endpoints) {

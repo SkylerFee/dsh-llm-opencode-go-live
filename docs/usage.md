@@ -12,15 +12,22 @@ This guide targets a DeepSeek Harness installation whose Web profile already sta
 
 | Package | Range |
 | --- | --- |
-| `@deepseek-ai/cordis` | `~4.0.4 \|\| ~4.0.5-alpha.1` (keeps its upper bound) |
+| `@deepseek-ai/cordis` | `~4.0.4 \|\| ~4.0.5-alpha.1 \|\| ~4.1.0 \|\| ~4.2.0-alpha.1` (keeps its upper bound) |
 | `@deepseek-ai/dsh-credentials` | `>=0.1.7-rc.1` |
 | `@deepseek-ai/dsh-llm` | `>=0.1.7-rc.1` |
 | `@deepseek-ai/dsh-llm-pi-ai` | `>=0.1.7-rc.1` |
 | `@deepseek-ai/dsh-settings` | `>=0.1.7-rc.1` |
 
-The host checks peers with `includePrerelease: true`, so prereleases and later patch lines stay satisfied without extra branches. The tradeoff is that no upper bound also lets a future `0.3.0` or `1.0.0` through, so pin the plugin version when you need to stay on the 0.2 line. `@deepseek-ai/cordis` keeps its upper bound because a major bump there is a protocol change.
+The host checks peers with `includePrerelease: true`. The four harness peers have no upper bound, so passing the version check does not guarantee API compatibility; Cordis keeps upper bounds because a major bump there is a protocol change, and its range names each line hosts shipped (`~4.2.0` alone would reject the `4.2.0-alpha.x` builds of dsh 0.2.3-alpha.2 through alpha.4).
 
-**pi-ai**: the host must also provide `@earendil-works/pi-ai` `^0.87.1 || ^1.0.0`. DSH resolves this peer to the host's pi-ai at runtime, including linked source installs, and the range covers both the 0.87.1 line and the 1.x builds hosts ship (1.0.2, 1.1.0). The plugin's pi-ai `1.1.0` development dependency supplies its standalone build and tests.
+**pi-ai**: the host must also provide `@earendil-works/pi-ai` `^0.87.1 || ^1.0.0`. DSH resolves this peer to the host's pi-ai at runtime, including linked source installs, and the range covers both the 0.87.1 line and the 1.x builds hosts ship (1.0.2, 1.1.0, 1.9.0). The plugin's pi-ai `1.9.0` development dependency supplies its standalone build and tests and keeps its policy table in step with the current host line.
+
+**Host API migration**: the plugin probes for each moved capability rather than branching on a version number.
+
+| Capability | Older hosts | Newer hosts |
+| --- | --- | --- |
+| API-key well-formedness | `dsh-llm` `assertUsableApiKey` (up to 0.2.2-rc.1) | `dsh-credentials` `normalizeApiKey` (0.2.3-alpha.1 onward) |
+| Client model catalog | `remote.session.modelCatalog()` (up to 0.2.3-alpha.3) | `remote.models.catalog()` (0.2.3-alpha.4 onward) |
 
 ### Install from npm
 

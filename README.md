@@ -10,11 +10,22 @@ An OpenCode Go live model catalog plugin for DeepSeek Harness. It reads the `ope
 
 **Runtime**: Node.js 22.19 or newer (the floor pi-ai declares), pnpm, and DeepSeek Harness 0.1.7-rc.1 or newer.
 
-**Peers**: `@deepseek-ai/cordis` `~4.0.4 || ~4.0.5-alpha.1` together with `@deepseek-ai/dsh-credentials`, `@deepseek-ai/dsh-llm`, `@deepseek-ai/dsh-llm-pi-ai` and `@deepseek-ai/dsh-settings` at `>=0.1.7-rc.1`. The four harness peers declare a lower bound only.
+**Peers**: `@deepseek-ai/cordis` `~4.0.4 || ~4.0.5-alpha.1 || ~4.1.0 || ~4.2.0-alpha.1` together with `@deepseek-ai/dsh-credentials`, `@deepseek-ai/dsh-llm`, `@deepseek-ai/dsh-llm-pi-ai` and `@deepseek-ai/dsh-settings` at `>=0.1.7-rc.1`. The four harness peers declare a lower bound only.
 
-The host checks them with `semver.satisfies(version, range, { includePrerelease: true })`, so prereleases compare like ordinary versions and every later build — including new patch-line prereleases — stays satisfied without another branch. The tradeoff is deliberate: no upper bound means a future `0.3.0` or `1.0.0` host is not blocked either; installs that need to stay on the 0.2 line should pin the plugin version instead. `@deepseek-ai/cordis` keeps its upper bound because a major bump there is a protocol change, not a routine upgrade. The image-input hooks it wires in ship in those versions.
+The host checks them with `semver.satisfies(version, range, { includePrerelease: true })`, so prereleases compare like ordinary versions. The four harness peers have no upper bound; passing the version check does not guarantee API compatibility. Cordis keeps upper bounds because a major bump there is a protocol change: the range lists every line hosts have shipped (`~4.1.0` for dsh 0.2.2-rc.1 through 0.2.3-alpha.1, `~4.2.0-alpha.1` for 0.2.3-alpha.2 through 0.2.3-alpha.4 — a bare `~4.2.0` would exclude those prereleases). The image-input hooks it wires in ship in those versions.
 
-**pi-ai**: the host must also provide `@earendil-works/pi-ai` `^0.87.1 || ^1.0.0`. DSH resolves this peer to the host's pi-ai at runtime, including linked source installs, and the range covers both the 0.87.1 line and the 1.x builds hosts ship (1.0.2, 1.1.0). The plugin keeps pi-ai `1.1.0` as a development dependency for its own build and tests.
+**Development dependencies track the host line**: all five harness packages (including `@deepseek-ai/cordis`) are pinned to the current host line (four at `0.3.0-rc.1`, cordis at `4.2.0`), guarded by a test that requires the four harness peers to share one version. This is not tidiness: the plugin hand-constructs internal adapter structures (`ResolvedPiAiProviderProfile`, `PiAiAdapterOptions`), and only a matching development dependency makes `tsc` check those literals against the host's real declarations. Once the version lags, the compiler cannot see fields the host added — that is how 0.3's `maxRequestImages`, `imageOffloadCountQuantum` and `requestImageBudgetCount` were missed: with them absent, `Math.floor(maxRequestImageBytes / undefined / 4)` yields `NaN`, so the image budget check silently stops working. Nothing throws and nothing crashes; the behaviour is simply wrong. With the upgrade in place, the same omission is `TS2741 Property ... is missing`.
+
+**pi-ai**: the host must also provide `@earendil-works/pi-ai` `^0.87.1 || ^1.0.0`. DSH resolves this peer to the host's pi-ai at runtime, including linked source installs, and the range covers both the 0.87.1 line and the 1.x builds hosts ship (1.0.2, 1.1.0, 1.9.0). The plugin keeps pi-ai `1.9.0` as a development dependency to match the current host line: its policy table is derived from the pi-ai model catalog, so pinning an older build silently downgrades protocols the host gained (1.9.0 added `google-generative-ai`).
+
+**Host API migration**: the plugin reaches two APIs that moved between host lines and probes for each by capability rather than by version number:
+
+| Capability | Older hosts | Newer hosts |
+| --- | --- | --- |
+| API-key well-formedness | `dsh-llm` `assertUsableApiKey(raw, pkg, ref)` (up to 0.2.2-rc.1) | `dsh-credentials` `normalizeApiKey(raw)` (0.2.3-alpha.1 onward) |
+| Client model catalog | `remote.session.modelCatalog()` (up to 0.2.3-alpha.3) | `remote.models.catalog()` (0.2.3-alpha.4 onward) |
+
+No published host has both or neither, so the two branches cover the whole line.
 
 Install from npm (recommended) into the Web profile with the installed `dsh` CLI:
 

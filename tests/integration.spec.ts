@@ -212,7 +212,7 @@ test('余额路由带凭据查询上游并把归一化结果返回给浏览器',
     }), { status: 200, headers: { 'content-type': 'application/json' } })
   }) as typeof globalThis.fetch
   try {
-    ctx.provide('credentials', { resolve: async () => ({ value: 'sk-test-secret' }) } as never)
+    ctx.provide('credentials', { resolve: async () => ({ value: '  sk-test-secret  ' }) } as never)
     const fiber = await ctx.plugin(Live, {
       apiKeyEnv: 'OPENCODE_GO_LIVE_API_KEY',
       catalog: { refreshOnStart: false, refreshIntervalMs: 0 },
@@ -267,6 +267,37 @@ test('凭据缺失时余额路由回答 MISSING_CREDENTIAL 而不请求上游', 
     assert.equal(response.status, 200)
     assert.equal(envelope.ok, false)
     assert.equal(envelope.code, 'MISSING_CREDENTIAL')
+    assert.equal(upstreamCalls, 0)
+  } finally {
+    globalThis.fetch = originalFetch
+    await dispose()
+  }
+})
+
+test('空白和非法凭据不会发送给上游', async () => {
+  const { ctx, routes, dispose } = await mountWithBalanceRoute()
+  const originalFetch = globalThis.fetch
+  let upstreamCalls = 0
+  let value = '   '
+  globalThis.fetch = (async () => {
+    upstreamCalls += 1
+    return new Response('{}')
+  }) as typeof globalThis.fetch
+  try {
+    ctx.provide('credentials', { resolve: async () => ({ value }) } as never)
+    await ctx.plugin(Live, {
+      apiKeyEnv: 'OPENCODE_GO_LIVE_API_KEY',
+      catalog: { refreshOnStart: false, refreshIntervalMs: 0 },
+    })
+    const handler = routes.get(Live.BALANCE_ROUTE_PATH)
+    assert.ok(handler)
+    for (const invalid of ['   ', 'invalid\nkey']) {
+      value = invalid
+      const envelope = await (await handler(new Request('http://127.0.0.1/api/opencode-go-live/balance'))).json() as Record<string, unknown>
+      assert.equal(envelope.ok, false)
+      assert.equal(envelope.code, 'MISSING_CREDENTIAL')
+      assert.equal(JSON.stringify(envelope).includes(invalid), false)
+    }
     assert.equal(upstreamCalls, 0)
   } finally {
     globalThis.fetch = originalFetch
