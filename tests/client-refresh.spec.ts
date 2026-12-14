@@ -43,6 +43,8 @@ async function mountCard(
   overrideFetch?: () => Promise<Response>,
   /** 卡片里展示的模型；默认只有一个 m1。 */
   models: { id: string; name: string }[] = [{ id: 'm1', name: 'M1' }],
+  /** 宿主提供哪一代目录读取器；`none` 模拟两代都不存在的宿主。 */
+  catalogApi: 'session' | 'models' | 'none' = 'session',
 ): Promise<{
   render: () => Element
   dictionary: Record<string, string>
@@ -142,7 +144,12 @@ async function mountCard(
   const components = new Map<string, (props: { t: (key: string) => string }) => Element>()
   const slots: string[] = []
   let dictionary: Record<string, string> = {}
+  const catalog = async () => ({
+    ok: true,
+    value: { groups: [{ id: 'opencode-go-live', models }], failures: [] },
+  })
   const ctx = {
+    get: (name: string) => name === 'remote.models' && catalogApi === 'models' ? { catalog } : undefined,
     effect: (setup: () => () => void) => { setup() },
     locale: {
       register: (_ns: string, copy: { zh: Record<string, string> }) => {
@@ -173,12 +180,7 @@ async function mountCard(
           return { ok: true, value: { ns, value: {} } }
         },
       },
-      session: {
-        modelCatalog: async () => ({
-          ok: true,
-          value: { groups: [{ id: 'opencode-go-live', models }], failures: [] },
-        }),
-      },
+      session: catalogApi === 'session' ? { modelCatalog: catalog } : {},
       credentials: {
         describe: async () => ({ ok: true, value: { OPENCODE_GO_LIVE_API_KEY: { configured: true, writable: true } } }),
       },
@@ -204,6 +206,25 @@ async function mountCard(
   await settle()
   return { render, dictionary, calls, slots, mutations }
 }
+
+test('新版宿主通过 models.catalog 加载供应商模型', async () => {
+  const { render } = await mountCard(undefined, undefined, [{ id: 'new-model', name: 'New Model' }], 'models')
+  const tree = render()
+  assert.ok(find(tree, node => node.type === 'li' && node.children.includes('New Model')))
+})
+
+test('两代目录读取器都不存在时给出明确错误，而不是抛未捕获异常', async () => {
+  // 宿主版本错配（remote 命名空间被裁剪、或未来再迁一次）时，卡片必须能渲染出
+  // 一条可读的诊断，而不是让整个 Models 页因为 undefined 调用而白屏。
+  const { render } = await mountCard(undefined, undefined, undefined, 'none')
+  const tree = render()
+  assert.ok(tree !== undefined, '卡片应当照常渲染')
+  const text = JSON.stringify(tree)
+  // 必须是插件自己的诊断，而不是把 TypeError 渲染给用户。
+  assert.match(text, /neither remote\.models\.catalog nor remote\.session\.modelCatalog/)
+  assert.doesNotMatch(text, /modelCatalog is not a function/)
+  assert.doesNotMatch(text, /TypeError/)
+})
 
 test('模型提供商卡片提供刷新按钮，点击后以 POST 调用主动刷新路由', async () => {
   const { render, dictionary, calls } = await mountCard({

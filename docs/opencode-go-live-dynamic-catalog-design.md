@@ -115,6 +115,8 @@ A failed refresh keeps the previous catalog and reports the failure instead of s
 
 The Models.dev `opencode-go` catalog decides which models belong to the live route. Known models inherit the API protocol, endpoints, and compatibility parameters from the current pi-ai built-in model table; unknown models use the generic OpenAI Completions endpoint of OpenCode Go. The catalog never passes arbitrary source request headers or body fields upstream.
 
+**The protocol set is not hardcoded.** Which protocols the policy table covers is decided by the pi-ai build loaded at runtime: the code reads the protocol map `opencodeGoProvider()` declares (falling back to the protocols appearing in its model table) instead of maintaining a static list. pi-ai's `Api` is an open string, and versions add protocols — 1.9.0 introduced `google-generative-ai` for `gemini-4-argon` and its dedicated endpoint `https://opencode.ai/inference/go/google/v1beta`. The development dependency therefore tracks the current host line (`1.9.0`): pinning an older build lets a host-gained protocol silently downgrade to generic Completions, so the UI still lists the model while requests go to the wrong endpoint.
+
 Deprecated models, models without a valid context or output limit, without text input, or whose tool-calling capability cannot be established do not enter the catalog; rejected entries produce diagnostics. Known policies may supply limits or input types the source lacks, but an input range the source states explicitly is never widened. Model prices are zeroed in the snapshot and are not used for billing.
 
 Accepted models are additionally checked for protocol consistency: within one protocol the endpoints must agree, both among the models this refresh produced and with the pinned pi-ai policy table. Borrowed from how the OpenCode Console integration groups models by provider — one protocol per endpoint — the check reports a `POLICY_GROUP_MISMATCH` diagnostic instead of dropping models, because catalog membership belongs to the source: a policy table that lags behind must not make models disappear, but the divergence should be visible in diagnostics.
@@ -236,7 +238,7 @@ sequenceDiagram
 
 **Session identity**: all three supported request protocols set `x-opencode-session` from the DSH session id so the upstream can recognize the same conversation.
 
-**Credentials also gate visibility**: on the current host line (`@deepseek-ai/dsh-llm-pi-ai@0.2.1-rc.2`) `PiAiAdapter.listModels` resolves the API key first and returns an empty list when that fails with `MISSING_CREDENTIAL`. A route whose credential is not configured therefore still registers and appears in `ctx.llm.listProviders()` but declares no models; the host's built-in routes share that adapter and behave identically.
+**Credentials also gate visibility**: on the current host line (`@deepseek-ai/dsh-llm-pi-ai@0.3.0-rc.1`) `PiAiAdapter.listModels` resolves the API key first and returns an empty list when that fails with `MISSING_CREDENTIAL`. A route whose credential is not configured therefore still registers and appears in `ctx.llm.listProviders()` but declares no models; the host's built-in routes share that adapter and behave identically.
 
 **No re-registration needed**: the check runs on every call, so saving the key makes the models visible again without re-registering the route or publishing another topology notification.
 

@@ -1,6 +1,8 @@
 import type {} from '@deepseek-ai/dsh-settings'
 import type { Context } from '@deepseek-ai/cordis'
-import { assertUsableApiKey, LlmError, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
+import * as Llm from '@deepseek-ai/dsh-llm'
+import { LlmError, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
+import * as Credentials from '@deepseek-ai/dsh-credentials'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Config, resolveConfig } from './config.js'
@@ -337,6 +339,71 @@ export class OpenCodeGoLiveRuntime {
 
 }
 
+/** 一次 API Key 判定的最终结论；`value` 是可直接放进请求头的密钥。 */
+export type ApiKeyVerdict =
+  | { ok: true; value: string }
+  | { ok: false; code: 'MISSING_CREDENTIAL' | 'INVALID_CREDENTIAL'; message: string }
+
+/**
+ * 用宿主提供的校验器判定一个已解析出的 API Key。
+ *
+ * 宿主的校验能力在 0.2.3-alpha.1 迁移过一次：此前是 `@deepseek-ai/dsh-llm` 的
+ * `assertUsableApiKey(raw, pkg, ref)`（直接抛错），此后更名为 `@deepseek-ai/dsh-credentials`
+ * 的 `normalizeApiKey(raw)`（返回判定结果）。两条都存在过的版本没有，因此按能力探测
+ * 而不是按版本号分支；两条都缺失时不让插件带着无法校验的密钥继续跑。
+ *
+ * 抽成纯函数是为了可测：插件自身的 devDependency 只能钉住一条版本线，真实宿主
+ * 可能跑在另一条上，分支必须能被独立覆盖。
+ * @param value - 从凭据服务解析出的原始密钥。
+ * @param ref - 该密钥对应的引用名，仅用于诊断文案。
+ * @param host - 本次运行时可用的校验能力；缺省时读取实际导入的宿主模块。
+ * @returns 判定结果，不抛错。
+ */
+export function judgeApiKey(
+  value: string,
+  ref: string,
+  host: { normalizeApiKey?: unknown; assertUsableApiKey?: unknown } = {
+    normalizeApiKey: (Credentials as { normalizeApiKey?: unknown }).normalizeApiKey,
+    assertUsableApiKey: (Llm as { assertUsableApiKey?: unknown }).assertUsableApiKey,
+  },
+): ApiKeyVerdict {
+  const normalizeApiKey = host.normalizeApiKey as
+    | ((raw: string) => { ok: true; value: string } | { ok: false; reason: 'empty' | 'illegalCharacters' })
+    | undefined
+  if (typeof normalizeApiKey === 'function') {
+    const checked = normalizeApiKey(value)
+    if (checked.ok) return { ok: true, value: checked.value }
+    return {
+      ok: false,
+      code: 'INVALID_CREDENTIAL',
+      message: checked.reason === 'empty'
+        ? `llm-opencode-go-live: the API key resolved from ${ref} is blank; set ${ref} to the raw key (the web Models page writes it) or export it in the launching environment`
+        : `llm-opencode-go-live: the API key resolved from ${ref} contains characters no HTTP header can carry; set ${ref} to the raw key alone (the web Models page writes it)`,
+    }
+  }
+  const assertUsableApiKey = host.assertUsableApiKey as
+    | ((raw: string, pkg: string, ref: string) => string)
+    | undefined
+  if (typeof assertUsableApiKey === 'function') {
+    try {
+      return { ok: true, value: assertUsableApiKey(value, 'llm-opencode-go-live', ref) }
+    } catch (error) {
+      // 旧宿主自行抛出 LlmError，这里只把它的文案转成判定结果，保留同一码值语义。
+      return {
+        ok: false,
+        code: 'INVALID_CREDENTIAL',
+        message: error instanceof Error ? error.message : 'llm-opencode-go-live: the resolved API key is unusable',
+      }
+    }
+  }
+  // 两条路径都不存在：宿主这套版本既没有旧校验也没有新校验，属于不认识的宿主。
+  return {
+    ok: false,
+    code: 'MISSING_CREDENTIAL',
+    message: 'llm-opencode-go-live: host provides no API key validator (neither dsh-llm assertUsableApiKey nor dsh-credentials normalizeApiKey)',
+  }
+}
+
 /**
  * 解析当前路由的 API Key。
  * 模型适配器与余额路由共用同一条凭据路径，避免两处对引用名与校验的理解分叉。
@@ -354,7 +421,9 @@ async function resolveLiveApiKey(ctx: Context, apiKeyEnv: string): Promise<strin
   if (value === undefined) {
     throw new LlmError(`llm-opencode-go-live: missing credential ${ref}`, 'MISSING_CREDENTIAL')
   }
-  return assertUsableApiKey(value, 'llm-opencode-go-live', ref)
+  const verdict = judgeApiKey(value, ref)
+  if (verdict.ok) return verdict.value
+  throw new LlmError(verdict.message, verdict.code)
 }
 
 /**
@@ -380,6 +449,8 @@ async function balanceRoute(
     envelope = await source.fetchUsage(apiKey, signal)
   } catch (error) {
     if (error instanceof LlmError) {
+      // 凭据存在但不可用（空白/含非法字符）与「根本取不到凭据」都归入
+      // MISSING_CREDENTIAL：客户端对这两者的处置一致——提示用户去设置密钥。
       envelope = { ok: false, code: 'MISSING_CREDENTIAL', message: error.message }
     } else {
       envelope = { ok: false, code: 'UNKNOWN', message: 'llm-opencode-go-live: balance route failed' }

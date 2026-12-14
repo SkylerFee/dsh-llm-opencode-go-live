@@ -7,6 +7,7 @@ import { JsonCatalogStore } from '../src/store.js'
 import { OpenCodeGoLiveRuntime } from '../src/index.js'
 import { resolveConfig } from '../src/config.js'
 import { transformProvider } from '../src/transform.js'
+import { OPEN_CODE_GO_POLICIES } from '../src/policy.js'
 
 test('JSON 存储使用可恢复快照且不写入临时残留', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-opencode-go-live-'))
@@ -24,10 +25,16 @@ test('重启后离线恢复目录，失败刷新保留已知模型的调用策�
   try {
     const path = join(directory, 'catalog.json')
     const store = new JsonCatalogStore(path)
+    // 从当前 pi-ai 策略表里取一个带 compat 的模型，而不是钉住某个具体 id：
+    // pi-ai 会随版本移除模型 id（1.9.0 就移除了 22 个），钉住 id 会让用例因
+    // 与本次断言无关的上游改动而失败。
+    const [knownId] = Object.entries(OPEN_CODE_GO_POLICIES)
+      .find(([, policy]) => policy.compat !== undefined) ?? []
+    assert.ok(knownId !== undefined, 'pi-ai 策略表应至少有一个带 compat 的模型')
     const models = transformProvider({ models: {
-      'deepseek-v4-flash': { tool_call: true, limit: { context: 128_000, output: 8_192 } },
+      [knownId]: { tool_call: true, limit: { context: 128_000, output: 8_192 } },
     } }).models
-    assert.ok(models[0]?.compat)
+    assert.ok(models[0]?.compat, `${knownId} 应带出策略表里的 compat`)
     await store.save({ version: 1, checkedAt: new Date(0).toISOString(), models, diagnostics: [] })
     const config = resolveConfig({ apiKeyEnv: 'OPENCODE_API_KEY', catalog: { cachePath: path, refreshOnStart: false, refreshIntervalMs: 0 } })
     assert.equal(config.catalog.cachePath, path)

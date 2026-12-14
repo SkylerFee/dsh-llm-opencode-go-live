@@ -12,15 +12,22 @@
 
 | 包 | 范围 |
 | --- | --- |
-| `@deepseek-ai/cordis` | `~4.0.4 \|\| ~4.0.5-alpha.1`（保留上界） |
+| `@deepseek-ai/cordis` | `~4.0.4 \|\| ~4.0.5-alpha.1 \|\| ~4.1.0 \|\| ~4.2.0-alpha.1`（保留上界） |
 | `@deepseek-ai/dsh-credentials` | `>=0.1.7-rc.1` |
 | `@deepseek-ai/dsh-llm` | `>=0.1.7-rc.1` |
 | `@deepseek-ai/dsh-llm-pi-ai` | `>=0.1.7-rc.1` |
 | `@deepseek-ai/dsh-settings` | `>=0.1.7-rc.1` |
 
-宿主用 `includePrerelease: true` 判定 peer，预发布与新开的 patch 线都自动落在范围内，无需再补分支。代价是没有上界也意味着未来的 `0.3.0` 或 `1.0.0` 会被放行；需要停留在 0.2 线时应固定插件版本。`@deepseek-ai/cordis` 保留上界，因为那边的大版本变动属于协议变更。
+宿主用 `includePrerelease: true` 判定 peer。四个 harness peer 没有上界，版本通过检查不代表实际接口一定兼容；Cordis 保留上界，因为那边的大版本变动属于协议变更，范围逐条列出宿主发布过的版本线（只写 `~4.2.0` 会拒绝 dsh 0.2.3-alpha.2 至 alpha.4 所用的 `4.2.0-alpha.x`）。
 
-**pi-ai**：宿主还需提供 `@earendil-works/pi-ai` `^0.87.1 || ^1.0.0`。DSH 在运行时将该 peer 解析到宿主的 pi-ai，链接源码目录安装时也适用；该范围同时覆盖 0.87.1 线和宿主实际提供的 1.x 构建（1.0.2、1.1.0）。插件保留 pi-ai `1.1.0` 开发依赖，用于独立构建和测试。
+**pi-ai**：宿主还需提供 `@earendil-works/pi-ai` `^0.87.1 || ^1.0.0`。DSH 在运行时将该 peer 解析到宿主的 pi-ai，链接源码目录安装时也适用；该范围同时覆盖 0.87.1 线和宿主实际提供的 1.x 构建（1.0.2、1.1.0、1.9.0）。插件的 pi-ai `1.9.0` 开发依赖用于独立构建和测试，并让策略表与当前宿主线保持同步。
+
+**宿主 API 迁移**：插件对每一项迁过位置的 API 按能力探测，而不是按版本号分支。
+
+| 能力 | 较早的宿主 | 较新的宿主 |
+| --- | --- | --- |
+| API Key 合法性 | `dsh-llm` 的 `assertUsableApiKey`（至 0.2.2-rc.1） | `dsh-credentials` 的 `normalizeApiKey`（0.2.3-alpha.1 起） |
+| 客户端模型目录 | `remote.session.modelCatalog()`（至 0.2.3-alpha.3） | `remote.models.catalog()`（0.2.3-alpha.4 起） |
 
 ### 从 npm 安装
 

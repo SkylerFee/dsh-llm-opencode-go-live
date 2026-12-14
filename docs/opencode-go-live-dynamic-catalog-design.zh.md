@@ -115,6 +115,8 @@ sequenceDiagram
 
 Models.dev 的 `opencode-go` 目录决定模型是否属于 live 路由。已知模型从当前 pi-ai 内置模型表继承 API 协议、端点和兼容参数；未知模型使用 OpenCode Go 的通用 OpenAI Completions 端点。目录不会把任意来源请求头或请求体字段传给上游。
 
+**协议集合不写死**。策略表收录哪些协议，由运行时加载的 pi-ai 决定：代码读取 `opencodeGoProvider()` 声明的协议映射（取不到时退回模型表里出现过的协议），而不是维护一份静态清单。pi-ai 的 `Api` 是开放字符串，版本会引入新协议——1.9.0 就新增了 `google-generative-ai`，对应 `gemini-4-argon` 及其专属端点 `https://opencode.ai/inference/go/google/v1beta`。开发依赖因此必须与当前宿主线一致（`1.9.0`）：钉住旧版会让宿主新增协议的模型借助旧策略表静默降级到通用 Completions，界面照常显示，请求却发往错误端点。
+
 弃用模型、无有效上下文或输出上限、缺少文本输入、无法确认工具调用能力的模型不会进入目录；被拒绝的条目产生诊断。已知策略可补充来源缺少的限制或输入类型，但来源明确声明的输入范围不会被扩大。模型价格在快照中填零，不用于计费。
 
 被接受的模型还会额外做协议一致性检查：同一协议下端点必须一致——既要与本次刷新产出的模型彼此一致，也要与钉住的 pi-ai 策略表一致。这个检查借鉴 OpenCode Console 集成「按 provider 分组、一个协议对应一个端点」的做法，但只产出 `POLICY_GROUP_MISMATCH` 诊断而不丢模型：目录成员资格属于来源，策略表落后不应让模型凭空消失，但分歧必须能在诊断里看见。
@@ -232,7 +234,7 @@ sequenceDiagram
 
 **会话标识**：三个受支持的请求协议均从 DSH 会话 ID 设置 `x-opencode-session`，供上游识别同一对话。
 
-**凭据也决定可见性**：在宿主线（`@deepseek-ai/dsh-llm-pi-ai@0.2.1-rc.2`）上，`PiAiAdapter.listModels` 会先解析 API Key，解析失败（`MISSING_CREDENTIAL`）时返回空列表。因此凭据未配置的路由仍会注册并出现在 `ctx.llm.listProviders()`，但不声明任何模型；宿主内置路由共用同一适配器，行为一致。
+**凭据也决定可见性**：在宿主线（`@deepseek-ai/dsh-llm-pi-ai@0.3.0-rc.1`）上，`PiAiAdapter.listModels` 会先解析 API Key，解析失败（`MISSING_CREDENTIAL`）时返回空列表。因此凭据未配置的路由仍会注册并出现在 `ctx.llm.listProviders()`，但不声明任何模型；宿主内置路由共用同一适配器，行为一致。
 
 **无需重新注册**：该检查在每次调用时执行，因此保存密钥后模型重新可见，无需重新注册路由，也不会再发布一次拓扑通知。
 
