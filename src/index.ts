@@ -12,6 +12,7 @@ import type { UsageEnvelope, UsageSource } from './balance.js'
 import { diffCatalogs } from './diff.js'
 import { createLimitsSource, LIMIT_PLANS } from './limits.js'
 import type { LimitPlan, LimitsSnapshot, LimitsSource } from './limits.js'
+import { modelBadge } from './badge.js'
 import { createDynamicAdapter, ROUTE_ID } from './provider.js'
 import { DEFAULT_SORT_MODE, resolveSortMode, sortModels } from './sort.js'
 import type { SortMode } from './sort.js'
@@ -594,6 +595,17 @@ export function apply(
             ?.processPathFromHostPath(hostPath),
           ref,
         ),
+      },
+      // 官方角标：会话页模型选择器由宿主原生渲染。额度按当前档位实时读取，
+      // 切换档位触发 settings/document-updated → 宿主刷新目录 → 重新读角标；
+      // 区域受限模型用 warning 角标优先提示合规信息。整个函数不抛错。
+      model => {
+        const snapshot = runtime.getSnapshot()
+        return modelBadge(
+          snapshot?.limits?.[model.id],
+          snapshot?.traits?.[model.id],
+          readLimitPlan(config),
+        )
       },
     ),
   )

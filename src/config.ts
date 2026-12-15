@@ -24,7 +24,8 @@ export interface Config {
   showBalanceOverlay?: Volatile<boolean>
   /**
    * 会话页模型选择器展示哪一档套餐额度。
-   * 仅客户端消费：Host 运行时不读取该值；单选，默认 Go。
+   * 客户端卡片负责读写，Host 的目录运行时也读取它来计算官方 badge 的额度；
+   * 单选，默认 Go。
    */
   limitPlan?: Volatile<LimitPlan>
   /**

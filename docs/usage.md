@@ -139,7 +139,9 @@ Expanded, the model list groups models by vendor — each group header shows the
 Picks which tier the session model selector shows: one of **Go** / **Go Plus** / **Go Teams**, defaulting to **Go**.
 
 - It only affects the composer's model button and model rows; the Models page list still shows all three tiers.
-- When the allowance for the chosen tier is unavailable the selector adds nothing and falls back to the bare model name.
+- When the allowance for the chosen tier is unavailable no badge is shown and the label falls back to the bare model name; a free model (that tier is `null`) shows `∞`.
+- The session badge comes from the host's **official `badge`** channel and is rendered natively by the host's `ModelSelect` (`Tag` styling). Switching the tier makes the host refresh the catalog and pick up the new tier's badge automatically.
+- A region-limited model shows a warning-toned "Region-limited" badge instead of the allowance.
 
 #### Model list order (`sort`)
 
@@ -157,21 +159,21 @@ Decides how models are ordered:
 - Ordering applies only to this plugin's models — other providers keep their own order.
 - Switching the setting triggers one catalog refresh so the new order takes effect immediately.
 
-In the session model menu every model name is followed by the chosen tier's allowance (the tier is Go and the order is allowance ascending below):
+In the session model menu every model name is followed by the chosen tier's allowance (the tier is Go and the order is the default name ascending below). This is the official `badge` rendered by the host's native `ModelSelect`:
 
 ![The session model menu with each model showing the chosen tier's monthly allowance](img/model-select.png)
 
-The composer's model button carries the same allowance, e.g. `DeepSeek V4.1 Flash 1017  $100/月`:
+The composer's model button carries the same allowance, e.g. `$100/月  DeepSeek V4.1 Flash 1214` (the official `badge` renders before the name in the trigger):
 
 ![The composer model button showing the model name and the chosen tier's allowance](img/session-model.png)
 
-The allowance text sits right after the model name, and a narrow composer ellipsizes the name rather than the amount. Rows in the `/model` slash command do not go through this slot, so they show no allowance there.
+The allowance badge never shrinks, so a narrow composer ellipsizes the model name rather than the amount. Rows in the `/model` slash command do not render the official `badge`, so they show no allowance there.
 
 ### Data-attribute markers
 
-A model that is unavailable in some countries or regions gets a **warning-triangle icon** after its name. The icon inherits the row's text colour, matching the host's other icons.
+A model that is unavailable in some countries or regions shows a warning-toned "Region-limited" badge in the session model selector, rendered natively from the host's official `badge`.
 
-In the **Models card list**, resting the pointer on the icon for about half a second shows the model's compliance notes:
+In the **Models card list**, the model name still carries a **warning-triangle icon** (inheriting the row's text colour). Resting the pointer on the icon for about half a second shows the model's compliance notes:
 
 - **Region-limited**: the model is unavailable in some countries or regions.
 - **Trains on data**: the provider uses your requests to train models.
@@ -179,7 +181,7 @@ In the **Models card list**, resting the pointer on the icon for about half a se
 
 The latter two appear only when the model actually has that attribute, and they never get **their own icons** — stacking several icons in one row hurts scanability.
 
-The session model menu and the composer's model button show the icon too, but offer **no hover text** (those rows are positioned by the host and a plugin popup would be clipped). Open the Models card to read the notes.
+The session selector now shows the "Region-limited" text badge instead of the triangle icon, with **no hover text**. Open the Models card to read the full compliance notes (trains on data, not ZDR).
 - **The region marker cannot say where**: the official API returns a boolean, never a country list, so the plugin cannot tell whether you are affected. If a model fails locally, the likelier cause is the workspace's **Settings › Privacy › Regions** setting (Europe & United States by default) — a separate mechanism from `limited_regions`.
 
 ## Usage overlay
@@ -342,7 +344,7 @@ llm-opencode-go-live:
 | Field | Default | Effect |
 | --- | --- | --- |
 | `showBalanceOverlay` | `true` | Whether the usage overlay is shown; the Models card switch reads and writes it, and the host runtime never consumes it. |
-| `limitPlan` | `go` | Which allowance tier the session model selector shows: one of `go`, `go-plus`, `go-teams`. The Models card select reads and writes it. The host runtime reads it too: `quota-*` ordering ranks by this tier's allowance. An unknown tier fails config resolution instead of silently falling back. |
+| `limitPlan` | `go` | Which allowance tier the session model selector shows: one of `go`, `go-plus`, `go-teams`. The Models card select reads and writes it. The host runtime reads it too: both `quota-*` ordering and the allowance in the model's official `badge` follow this tier. An unknown tier fails config resolution instead of silently falling back. |
 | `sort` | `name-asc` | Model list order: `name-asc`, `name-desc`, `quota-asc`, or `quota-desc`. The Models card select reads and writes it; ordering is applied to the snapshot during a catalog refresh, so it reaches the session selector, the Models card, and the `/model` popup alike. An unknown value fails config resolution. |
 
 The catalog fields belong to plugin config; the plugin's Models card edits the API key, toggles the usage overlay, picks the allowance tier and the order, and can refresh the model catalog on demand. A refresh first tries to restore the snapshot; a failed refresh retains the most recent successful catalog. The API key is never written to the catalog snapshot.
