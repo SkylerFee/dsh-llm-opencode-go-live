@@ -1,5 +1,6 @@
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
 import type { PiAiAdapterOptions, ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
+import type { LlmModelBadge, LlmModelInfo } from '@deepseek-ai/dsh-llm'
 import type { Api, CredentialStore, Model, Provider, StreamOptions } from '@earendil-works/pi-ai'
 import { opencodeGoProvider } from '@earendil-works/pi-ai/providers/opencode-go'
 import type { CatalogSnapshot } from './store.js'
@@ -127,17 +128,68 @@ function profileFor(models: readonly Model<Api>[]): ResolvedPiAiProviderProfile 
 export type MediaResolution = Pick<PiAiAdapterOptions, 'resolveAttachments' | 'resolveImageAccess'>
 
 /**
+ * 为模型列表附加官方角标的解析函数。
+ *
+ * 入参是宿主已经产出的模型元数据，返回该模型的 `badge`。
+ * 返回 `undefined` 表示不显示角标；函数不得抛出——展示增强出错不该让模型目录消失。
+ */
+export type ModelBadgeResolver = (model: LlmModelInfo) => LlmModelBadge | undefined
+
+/**
+ * 带官方模型角标的 pi-ai 适配器。
+ *
+ * 宿主 `PiAiAdapter.listModels` 只返回 `provider/id/name/inputModalities`，
+ * 不带角标；这里在它的结果上逐模型附加 `badge`，由宿主目录与原生
+ * `ModelSelect` 渲染。凭据缺失时宿主先返回空列表，因此这里也得到空列表。
+ */
+class DynamicBadgeAdapter extends PiAiAdapter {
+  private readonly badge: ModelBadgeResolver
+
+  /**
+   * @param options - 透传给宿主 `PiAiAdapter` 的构造参数。
+   * @param badge - 按模型元数据给出角标的解析函数。
+   */
+  constructor(options: PiAiAdapterOptions, badge: ModelBadgeResolver) {
+    super(options)
+    this.badge = badge
+  }
+
+  /**
+   * 列出模型并附加官方角标。
+   *
+   * 角标按当前模型计算，因此切换档位或目录刷新后，下一次目录读取即得到
+   * 新角标；解析失败只放弃角标，不影响模型列表本身。
+   * @param provider - 要查询的供应商路由。
+   * @returns 带可选 `badge` 的模型元数据。
+   */
+  override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
+    const models = await super.listModels(provider)
+    return models.map((model) => {
+      let badge: LlmModelBadge | undefined
+      try {
+        badge = this.badge(model)
+      } catch {
+        badge = undefined
+      }
+      return badge === undefined ? model : { ...model, badge }
+    })
+  }
+}
+
+/**
  * 创建直接挂载到 Harness `ctx.llm` 的原生适配器。
  * @param snapshot - 返回最近一次成功目录快照的函数。
  * @param resolveApiKey - 每次请求解析 OpenCode Go 凭据的函数。
  * @param media - 可选的宿主附件解析钩子；注入后请求历史中的图片引用会解析为实际图片内容，
  *   与宿主内置适配器的图片/文件输入行为一致。
+ * @param badge - 可选的官方角标解析函数；省略时不附加角标（仍使用宿主原生渲染）。
  * @returns 可传给 `ctx.llm.registerAdapter()` 的 LLM 适配器。
  */
 export function createDynamicAdapter(
   snapshot: () => CatalogSnapshot | undefined,
   resolveApiKey: ApiKeyResolver,
   media: MediaResolution = {},
+  badge?: ModelBadgeResolver,
 ): PiAiAdapter {
   let observed: CatalogSnapshot | undefined
   let profiles: ReadonlyMap<string, ResolvedPiAiProviderProfile> = new Map([[ROUTE_ID, profileFor([])]])
@@ -159,5 +211,7 @@ export function createDynamicAdapter(
     },
     ...media,
   }
-  return new PiAiAdapter(options)
+  // 不注入角标解析时保持宿主适配器的原始行为，零开销。
+  if (badge === undefined) return new PiAiAdapter(options)
+  return new DynamicBadgeAdapter(options, badge)
 }

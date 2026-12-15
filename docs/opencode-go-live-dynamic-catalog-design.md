@@ -19,10 +19,10 @@ flowchart LR
     G --> H[model picker]
     L[plugin client.js] --> M[Models page footer slot]
     M --> N[provider card and live model list]
-    L --> O[session model label slot]
-    O --> Q[allowance label on button and rows]
     D --> R[GET limits read-only route]
-    R --> O
+    R --> M
+    F --> Q[official model badge]
+    Q --> H
     I[DSH credentials service] --> F
     F --> J[pi-ai OpenCode Go transport]
     J --> K[OpenCode Go API]
@@ -32,7 +32,7 @@ flowchart LR
 
 **Host side**: `ctx.llm.registerAdapter()` supplies the actual models and the call capability. The route is registered before the catalog warms up, so the provider can appear even when the catalog is unavailable.
 
-**Browser side**: the plugin's own `client.js` reads the current models from the session model catalog and contributes two slots — it draws the provider card through `settings.models.footer` and provides the session selector's allowance label through `conversation.input.model.label`.
+**Browser side**: the plugin's own `client.js` contributes two plugin-owned slots only — it draws the provider card through `settings.models.footer` and the frame-level usage overlay through `shell.overlay`. The session selector's badge is now supplied by the adapter through the host's **official `badge` channel** (`LlmModelInfo.badge`) and rendered natively by the host's `ModelSelect`; the plugin no longer occupies the `conversation.input.model.label` slot.
 
 **Uninstall**: the client entry is removed with the plugin; when it is not installed, the Models page of the main repository is unchanged.
 
@@ -47,9 +47,10 @@ flowchart LR
 | `src/limits.ts` | Read per-model plan allowances from the official inference listing and publish them with the snapshot for display. |
 | `src/vendor.ts` | Derive each model's vendor from the `canonical_model_id` prefix for grouping in the UI. |
 | `src/sort.ts` | Model list ordering policy (name or allowance, either direction) and its config-value validation. |
-| `src/provider.ts` | Reuse `PiAiAdapter` and the pi-ai OpenCode Go transport, passing the session id upstream. |
+| `src/provider.ts` | Reuse `PiAiAdapter` and the pi-ai OpenCode Go transport, passing the session id upstream; override `listModels` to attach the official `badge`. |
 | `src/index.ts` | Register the Cordis plugin, the model route, the refresh jobs, the manual refresh route, and credential resolution. |
-| `client.js` | The browser entry distributed by the plugin; it provides on-demand key editing, a manual catalog refresh with a transient result notice, and the model list in the Models slot, and contributes the session selector's allowance label. |
+| `client.js` | The browser entry distributed by the plugin; it provides on-demand key editing, a manual catalog refresh with a transient result notice, and the model list in the Models slot, and contributes the frame-level usage overlay. |
+| `src/badge.ts` | Compute the session selector's official badge (allowance or region-limited compliance notice). |
 
 ## Catalog lifecycle
 
@@ -127,21 +128,15 @@ The same endpoint's `go` object also carries three boolean attributes, documente
 
 | Field | Meaning | Surface |
 | --- | --- | --- |
-| `limited_regions` | Whether some countries or regions are refused | A warning-triangle icon after the model name |
-| `training` | Whether the provider trains models on your requests | Hover text only |
-| `zdr` | Whether retention is zero (Zero Data Retention) | Hover text only |
+| `limited_regions` | Whether some countries or regions are refused | Official badge "Region-limited" in the session selector; warning-triangle icon in the Models card list |
+| `training` | Whether the provider trains models on your requests | Hover text only in the Models card |
+| `zdr` | Whether retention is zero (Zero Data Retention) | Hover text only in the Models card |
 
-**One icon only**: a restricted model gets a 12px warning triangle after its name, with no text label — the model name is the main content of the row and a text badge would widen every line; an icon leaves the row height untouched while still making restricted models scannable.
+**The session selector uses the official `badge`**: the adapter attaches `LlmModelInfo.badge` to its `listModels` results, so a restricted model gets `{ text: { zh: '区域受限', en: 'Region-limited' }, tone: 'warning' }` rendered by the host's `ModelSelect` as its native `Tag`. A model carries one badge, so the compliance notice wins over the allowance. The plugin no longer draws its own badge and text through the `conversation.input.model.label` slot.
 
-**The icon inherits the parent text colour** (`color: inherit`) rather than carrying a warning colour, so it matches the host's other icons; the cursor is the default arrow instead of `help`, which renders as a question mark on some platforms.
+**The Models card keeps its icon and hover text**: the card is the plugin's own container. The 12px warning triangle after the model name uses `color: inherit` (matching the host's other icons) and the default arrow cursor; hovering for half a second shows a bubble concatenating "region-limited → trains on data → not ZDR", appending only the attributes actually present; leaving hides it immediately. A plugin-drawn bubble is used instead of a native `title` because the native delay is platform-defined and cannot be adjusted.
 
-**Hover text is offered only in the Models card list**: it appears after half a second of hover, concatenating "region-limited → trains on data → not ZDR" in that order and appending only the attributes actually present; leaving hides it immediately. A plugin-drawn bubble is used instead of a native `title` because the native delay is platform-defined and cannot be adjusted.
-
-**The session menu offers no hover text**: those rows are rendered and positioned by the host, so an absolutely-positioned bubble would be clipped by the host container — the icon is shown alone, and the explanation lives in the Models card.
-
-**Only `limited_regions === true` decides whether the icon renders.** A missing field means upstream said nothing, which is not the same as "no restriction", so it must not over-report; `training` and `zdr` never get their own markers, avoiding icon stacks in a single row.
-
-**Placement**: the Models card list, the session model menu rows and the composer's model button all show the same icon — at 12px it costs no trigger space.
+**Only `limited_regions === true` decides whether the marker renders.** A missing field means upstream said nothing, which is not the same as "no restriction", so it must not over-report; `training` and `zdr` never get their own markers, avoiding icon stacks in a single row.
 
 **Independent of allowances**: `parseLimits` collects allowances and attributes separately, so a malformed `monthly_usage` never costs the region marker. Attributes persist with the snapshot and survive a restart.
 
@@ -153,17 +148,13 @@ The model list shows each model's monthly allowance for all three official tiers
 
 Allowances are a display-only enhancement, fully decoupled from model availability: if the fetch fails, a field is renamed, or the endpoint disappears, the refresh still publishes the catalog, the snapshot carries no `limits`, and the row shows a dash. `null` means the tier is unmetered (free models) and renders as `∞`; a missing tier also renders as a dash. Allowances update with the catalog refresh and never trigger a request of their own.
 
-**One tier in the session selector**: the host's `conversation.input.model.label` inline slot shows a single tier, chosen by the plugin's `limitPlan` config (`go` / `go-plus` / `go-teams`, default `go`) and read/written by the Models card's select.
+**The session selector shows one tier through the official `badge`**: at `listModels` time the adapter attaches a `badge` for the chosen tier (the plugin's `limitPlan` config: `go` / `go-plus` / `go-teams`, default `go`, read/written by the Models card's select), such as `{ en: '$60/mo', zh: '$60/月' }` with `tone: 'neutral'`. The host's `ModelSelect` renders it with its native `Tag` in the trigger (before the name) and in menu/option rows (after the name). Changing the tier triggers the host's `settings/document-updated`, which refreshes the catalog, so the next `listModels` already returns the new tier's badge without a restart. A free model shows `∞`; a tier with no data gets no `badge` at all (falling back to the bare model name). The `warning` badge of a restricted model takes precedence over the allowance.
 
 **Why not all three**: the trigger is capped at 360px, so three tiers side by side (about 170px) are guaranteed to truncate. Comparing tiers stays the job of the Models page list.
 
-**Regression protection**: a slot contribution replaces the host's built-in name-plus-badge rendering, so this plugin reproduces that rendering for every other provider's models.
+**Regression protection**: a slot contribution replaces the host's built-in name-plus-badge rendering, and the plugin's former self-drawn badge/icon could take every model row down when it threw. With the official `badge`, rendering is entirely the host's job and the plugin only supplies data, so other providers' model rows are no longer affected.
 
-**Width allocation**: the name may shrink while the allowance and badge do not, so a narrow composer ellipsizes the name rather than cutting the amount.
-
-**Degradation**: when the chosen tier has no allowance nothing is appended and the label falls back to the bare model name.
-
-**`/model` popup shows no allowance**: rows in the slash command go through the command popup's own rendering API (`popupSelect`) and are unaffected by this slot. `SelectOption` exposes only `id`/`label`/`badge`/`detail`/`group`/`active`/`confirmation` with hard-coded rendering, so the plugin has no registration point and cannot re-register the same command name either.
+**`/model` popup shows no allowance**: rows in the slash command go through the command popup's own rendering API (`popupSelect`), which does not render `badge` either. `SelectOption` exposes only `id`/`label`/`badge`/`detail`/`group`/`active`/`confirmation` with hard-coded rendering, so the plugin has no registration point and cannot re-register the same command name either.
 
 **Vendor source**: the vendor comes from the `canonical_model_id` prefix in models.dev (for example `moonshotai/kimi-k3`), with the internal code mapped to a readable name by `src/vendor.ts` (`moonshotai` → Moonshot, `zhipuai` → Z.ai). A model without `canonical_model_id` still enters the catalog, it just does not participate in grouping.
 

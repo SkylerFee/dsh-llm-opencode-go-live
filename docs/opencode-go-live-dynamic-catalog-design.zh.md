@@ -19,10 +19,10 @@ flowchart LR
     G --> H[模型选择器]
     L[插件 client.js] --> M[Models 页 footer 插槽]
     M --> N[供应商卡片与动态模型列表]
-    L --> O[会话页模型标签插槽]
-    O --> Q[模型按钮与模型行的额度标签]
     D --> R[GET limits 只读路由]
-    R --> O
+    R --> M
+    F --> Q[官方模型 badge]
+    Q --> H
     I[DSH 凭据服务] --> F
     F --> J[pi-ai OpenCode Go 传输]
     J --> K[OpenCode Go API]
@@ -32,7 +32,7 @@ flowchart LR
 
 **Host 侧**：`ctx.llm.registerAdapter()` 提供实际模型与调用能力。路由在目录暖机前注册，因此目录不可用时供应商仍可出现。
 
-**浏览器侧**：插件自己的 `client.js` 从会话模型目录读取当前模型，并贡献两个插槽——通过 `settings.models.footer` 绘制供应商卡片，通过 `conversation.input.model.label` 提供会话页模型选择器的额度标签。
+**浏览器侧**：插件自己的 `client.js` 只贡献两个自有插槽——通过 `settings.models.footer` 绘制供应商卡片，通过 `shell.overlay` 绘制用量悬浮层。会话页模型选择器的角标改由适配器经宿主**官方 `badge` 通道**提供（`LlmModelInfo.badge`），由宿主 `ModelSelect` 原生渲染；插件不再占用 `conversation.input.model.label` 插槽。
 
 **卸载行为**：客户端入口随插件卸载一并移除；未安装时主库的 Models 页保持原样。
 
@@ -47,9 +47,10 @@ flowchart LR
 | `src/limits.ts` | 从官方 inference 明细表读取各模型的套餐额度，随快照发布供界面展示。 |
 | `src/vendor.ts` | 从 `canonical_model_id` 前缀推导厂商归属，供界面分组。 |
 | `src/sort.ts` | 模型列表排序策略（名称/额度、正序/倒序）与配置取值校验。 |
-| `src/provider.ts` | 复用 `PiAiAdapter` 和 pi-ai OpenCode Go 传输，将会话 ID 传给上游。 |
+| `src/provider.ts` | 复用 `PiAiAdapter` 和 pi-ai OpenCode Go 传输，将会话 ID 传给上游；覆写 `listModels` 附加官方 `badge`。 |
 | `src/index.ts` | 注册 Cordis 插件、模型路由、刷新任务、主动刷新路由和凭据解析。 |
-| `client.js` | 由插件分发的浏览器入口；在 Models 插槽中提供按需展开的密钥编辑、带瞬态结果提示的主动刷新和模型列表，并贡献会话页模型选择器的额度标签。 |
+| `client.js` | 由插件分发的浏览器入口；在 Models 插槽中提供按需展开的密钥编辑、带瞬态结果提示的主动刷新和模型列表，并贡献帧级用量悬浮层。 |
+| `src/badge.ts` | 计算会话页模型选择器的官方角标（额度或区域受限合规提示）。 |
 
 ## 目录生命周期
 
@@ -127,19 +128,15 @@ Models.dev 的 `opencode-go` 目录决定模型是否属于 live 路由。已知
 
 | 字段 | 含义 | 界面呈现 |
 | --- | --- | --- |
-| `limited_regions` | 是否有部分国家或地区被拒绝服务 | 模型名后的三角感叹号图标 |
-| `training` | 提供方是否用请求数据训练模型 | 只进悬浮说明 |
-| `zdr` | 是否零数据保留（Zero Data Retention） | 只进悬浮说明 |
+| `limited_regions` | 是否有部分国家或地区被拒绝服务 | 会话页官方 badge 显示「区域受限」；Models 卡片列表显示三角感叹号图标 |
+| `training` | 提供方是否用请求数据训练模型 | 只进 Models 卡片的悬浮说明 |
+| `zdr` | 是否零数据保留（Zero Data Retention） | 只进 Models 卡片的悬浮说明 |
 
-**只有一个图标**：受限模型在名称后加一个 12px 三角感叹号，不铺文字标签——列表里模型名是主体，文字标识会把每一行撑开；图标不改变行高，又能让受限模型一眼可辨。
+**会话页走官方 `badge`**：适配器在 `listModels` 返回值上附加 `LlmModelInfo.badge`，区域受限模型得到 `{ text: { zh: '区域受限', en: 'Region-limited' }, tone: 'warning' }` 的角标，由宿主 `ModelSelect` 以原生 `Tag` 渲染。一个模型只有一个角标，因此受限时合规提示优先于额度。插件不再通过 `conversation.input.model.label` 插槽自绘角标与文字。
 
-**图标颜色继承父级文字色**（`color: inherit`），不自带警示色，与宿主其它图标保持同一套主题色；光标用默认箭头而不是 `help`，后者在部分平台显示为问号。
+**Models 卡片保留图标与悬浮说明**：卡片是插件自己的容器，模型名后的 12px 三角感叹号 `color: inherit`（与宿主其它图标同套主题色）、默认箭头光标；悬停满 0.5 秒弹出气泡，按「区域受限 → 用于训练 → 非零保留」顺序拼接，只附加确切的属性值；移出立即隐藏。用自绘气泡而不是原生 `title`，因为原生延迟由平台决定、无法调整。
 
-**悬浮说明只在 Models 卡片列表提供**：悬停满 0.5 秒后弹出，按「区域受限 → 用于训练 → 非零保留」顺序拼接，只附加确切的属性值；移出立即隐藏。用自绘气泡而不是原生 `title`，因为原生延迟由平台决定、无法调整。
-
-**会话页不提供悬浮说明**：那里的模型行由宿主渲染与定位，插件挂的绝对定位气泡会被宿主容器裁剪，因此只出图标。需要看说明时在 Models 卡片里查看。
-
-**只按 `limited_regions === true` 决定是否显示图标**。字段缺失表示上游没说，与「明确没有限制」语义不同，不能误报；`training` 与 `zdr` 不单独出标识，避免同一行堆多个图标。
+**只按 `limited_regions === true` 决定是否显示标识**。字段缺失表示上游没说，与「明确没有限制」语义不同，不能误报；`training` 与 `zdr` 不单独出标识，避免同一行堆多个图标。
 
 **与额度独立**：`parseLimits` 分别收集额度与属性，`monthly_usage` 结构异常不会连带丢掉区域受限标识。属性同样随快照持久化，重启后仍在。
 
@@ -151,17 +148,13 @@ Models.dev 的 `opencode-go` 目录决定模型是否属于 live 路由。已知
 
 额度是纯展示增强，与模型可用性完全解耦：抓取失败、字段改名或端点下线时，刷新照常发布模型目录，快照不带 `limits`，界面那一行显示横杠。`null` 表示该档不计量（免费模型），显示 `∞`；某档缺失同样显示横杠。额度随目录刷新一起更新，不单独发起请求。
 
-**会话页只显示单档**：宿主 `conversation.input.model.label` 内联插槽里，档位由插件配置 `limitPlan` 决定（`go` / `go-plus` / `go-teams`，默认 `go`），由 Models 卡片的单选控件读写。
+**会话页通过官方 `badge` 显示单档额度**：适配器 `listModels` 时按当前档位（插件配置 `limitPlan`：`go` / `go-plus` / `go-teams`，默认 `go`，由 Models 卡片的单选控件读写）为模型附加 `badge`，如 `{ en: '$60/mo', zh: '$60/月' }`、`tone: 'neutral'`；宿主 `ModelSelect` 在 trigger（名称前）、menu 与 option（名称后）用原生 `Tag` 渲染。切换档位后宿主 `settings/document-updated` 触发目录刷新，下一次 `listModels` 即返回新档位角标，无需重启。免费模型显示 `∞`，该档没有数据时不附加 `badge`（回退为纯模型名）。区域受限模型的 `warning` 角标优先于额度。
 
 **为什么不做三档对照**：触发器宽度上限只有 360px，三档并列（约 170px）必然截断。三档对照是 Models 页模型列表的职责。
 
-**回归保护**：插槽贡献会取代宿主内置的「名称 + 角标」渲染，因此本插件对其他供应商的模型复刻同一渲染。
+**回归保护**：插槽贡献会取代宿主内置的「名称 + 角标」渲染，而此前插件自绘的角标/图标一旦崩溃会导致全部模型行消失。改走官方 `badge` 后，渲染完全由宿主负责，插件只提供数据，不再影响其他供应商模型行的显示。
 
-**宽度分配**：名称可收缩，额度与角标不收缩，窄窗口先截断名称而不是切掉金额。
-
-**降级**：取不到该档额度时不追加任何内容，回退为纯模型名。
-
-**`/model` 弹窗不显示额度**：斜杠命令的行走命令弹窗自己的渲染 API（`popupSelect`），不受该插槽影响。`SelectOption` 只有 `id`/`label`/`badge`/`detail`/`group`/`active`/`confirmation` 七个字段且渲染端硬编码，插件既无注册点，也无法重复注册同名命令。
+**`/model` 弹窗不显示额度**：斜杠命令的行走命令弹窗自己的渲染 API（`popupSelect`），也不渲染 `badge`。`SelectOption` 只有 `id`/`label`/`badge`/`detail`/`group`/`active`/`confirmation` 七个字段且渲染端硬编码，插件既无注册点，也无法重复注册同名命令。
 
 **厂商来源**：取自 models.dev 的 `canonical_model_id` 前缀（如 `moonshotai/kimi-k3`），内部代号经 `src/vendor.ts` 映射为可读名（`moonshotai` → Moonshot、`zhipuai` → Z.ai）。缺少 `canonical_model_id` 的模型照常进入目录，只是不参与分组。
 

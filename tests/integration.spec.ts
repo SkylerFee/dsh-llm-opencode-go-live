@@ -43,7 +43,14 @@ type CredentialDouble = ReturnType<typeof revocableCredentials>
  * 挂载 LlmRuntime 与 Live 插件；缓存目录里只有 {@link MODEL_ID} 一个模型。
  * `llm/adapters-updated` 的监听在插件挂载前建立，便于按序列推导事件计数。
  */
-async function mountCachedCatalog(credentials: CredentialDouble): Promise<{
+async function mountCachedCatalog(credentials: CredentialDouble, options: {
+  /** 快照里的额度表；省略表示旧快照没有该字段。 */
+  limits?: Record<string, Record<string, number | null>>
+  /** 快照里的数据属性。 */
+  traits?: Record<string, Record<string, boolean>>
+  /** 插件配置的默认档位。 */
+  limitPlan?: string
+} = {}): Promise<{
   ctx: Context
   fiber: { dispose: () => Promise<void> }
   events: string[]
@@ -56,6 +63,8 @@ async function mountCachedCatalog(credentials: CredentialDouble): Promise<{
   } }).models
   await new JsonCatalogStore(cachePath).save({
     version: 1, checkedAt: new Date(0).toISOString(), models, diagnostics: [],
+    ...(options.limits === undefined ? {} : { limits: options.limits }),
+    ...(options.traits === undefined ? {} : { traits: options.traits }),
   })
   const ctx = new Context()
   ctx.provide('credentials', credentials as never)
@@ -65,6 +74,7 @@ async function mountCachedCatalog(credentials: CredentialDouble): Promise<{
   const fiber = await ctx.plugin(Live, {
     apiKeyEnv: 'OPENCODE_GO_LIVE_API_KEY',
     catalog: { cachePath, refreshOnStart: false, refreshIntervalMs: 0 },
+    ...(options.limitPlan === undefined ? {} : { limitPlan: options.limitPlan }),
   })
   return {
     ctx,
@@ -190,6 +200,76 @@ test('凭据恢复后模型可见：同一适配器按调用重新解析凭据',
     // 凭据恢复不发布新的拓扑通知：可见性完全由 listModels 内的凭据解析决定，
     // 因此事件序列仍只有挂载期的那两次。
     assert.deepEqual(events, ['emit#1', 'emit#2'])
+  } finally {
+    await dispose()
+  }
+})
+
+test('模型目录经宿主透传官方 badge：额度按档位，区域受限优先', async () => {
+  const credentials = revocableCredentials('present')
+  const { ctx, events, dispose } = await mountCachedCatalog(credentials, {
+    limits: { [MODEL_ID]: { go: 15, 'go-plus': 60, 'go-teams': 20 } },
+    traits: { [MODEL_ID]: { limitedRegions: false } },
+  })
+  try {
+    await waitForCatalogRestore(events)
+    const [model] = await waitForModels(ctx)
+    assert.ok(model, '应列出模型')
+    assert.deepEqual((model as { badge?: unknown }).badge, {
+      text: { en: '$15/mo', zh: '$15/月' },
+      tone: 'neutral',
+    })
+  } finally {
+    await dispose()
+  }
+})
+
+test('区域受限模型经宿主目录得到 warning 角标', async () => {
+  const credentials = revocableCredentials('present')
+  const { ctx, events, dispose } = await mountCachedCatalog(credentials, {
+    limits: { [MODEL_ID]: { go: 60 } },
+    traits: { [MODEL_ID]: { limitedRegions: true } },
+  })
+  try {
+    await waitForCatalogRestore(events)
+    const [model] = await waitForModels(ctx)
+    assert.ok(model)
+    assert.deepEqual((model as { badge?: unknown }).badge, {
+      text: { zh: '区域受限', en: 'Region-limited' },
+      tone: 'warning',
+    })
+  } finally {
+    await dispose()
+  }
+})
+
+test('插件配置的 limitPlan 决定 badge 显示的档位', async () => {
+  const credentials = revocableCredentials('present')
+  const { ctx, events, dispose } = await mountCachedCatalog(credentials, {
+    limits: { [MODEL_ID]: { go: 15, 'go-plus': 60, 'go-teams': 20 } },
+    limitPlan: 'go-plus',
+  })
+  try {
+    await waitForCatalogRestore(events)
+    const [model] = await waitForModels(ctx)
+    assert.ok(model)
+    assert.deepEqual((model as { badge?: unknown }).badge, {
+      text: { en: '$60/mo', zh: '$60/月' },
+      tone: 'neutral',
+    })
+  } finally {
+    await dispose()
+  }
+})
+
+test('旧快照没有 limits/traits 时模型照常列出且不带 badge', async () => {
+  const credentials = revocableCredentials('present')
+  const { ctx, events, dispose } = await mountCachedCatalog(credentials)
+  try {
+    await waitForCatalogRestore(events)
+    const [model] = await waitForModels(ctx)
+    assert.ok(model)
+    assert.equal('badge' in (model as object), false)
   } finally {
     await dispose()
   }

@@ -20,8 +20,6 @@ window.__ModuleLoader__.load({
     const SORT_MODES = ['name-asc', 'name-desc', 'quota-asc', 'quota-desc']
     /** 未配置时的排序方式：名称正序。 */
     const DEFAULT_SORT_MODE = 'name-asc'
-    /** 宿主模型选择器的内联标签插槽；贡献后取代宿主内置的「名称 + 角标」渲染。 */
-    const MODEL_LABEL_SLOT = 'conversation.input.model.label'
     /** 瞬态提示的驻留时长；足够读完「新增/更新/移除」三个数字，又不至于挡住界面。 */
     const TOAST_DURATION_MS = 3200
     // 悬浮窗的纯界面偏好（位置、固定、尺寸）留在浏览器本地；是否展示由插件配置决定。
@@ -315,51 +313,6 @@ window.__ModuleLoader__.load({
       },
     }
     /**
-     * 会话页模型选择器的内联标签。
-     *
-     * 宿主把该插槽用在三个位置：trigger（输入框的模型按钮）、menu（根菜单当前值）、
-     * option（每个模型行）。契约要求渲染**非交互**内联内容——点击、搜索、焦点与勾选
-     * 都仍由宿主负责；这里只重排「角标 + 名称」并补一段额度文本。
-     *
-     * 渲染规则：
-     * - 只有本插件的模型追加额度；其他供应商原样复刻宿主的内置渲染，
-     *   包括角标在 trigger 前置、在菜单后置的差异，避免插槽贡献改变别人的样子；
-     * - 额度取当前档位，没有该档数据时不渲染，等价于配置故障时回退为纯模型名；
-     * - 名称可收缩、额度不收缩：窄窗口下先截断名称而不是切掉金额。
-     * @param props - 宿主提供的模型、供应商、位置与本地化函数。
-     * @returns 与宿主内置渲染兼容的内联内容。
-     */
-    function ModelLabel({ provider, model, placement, resolveText, plan, limits, traits, t }) {
-      const badge = model.badge === undefined
-        ? null
-        : h('span', {
-          style: { ...BADGE_STYLE, ...(BADGE_TONE_STYLES[model.badge.tone] ?? BADGE_TONE_STYLES.neutral) },
-        }, resolveText(model.badge.text))
-      // 额度表以模型 id 为键，先取本模型的档位映射再按档位取值。
-      const quota = provider.id === ROUTE ? formatPlanLimit(limits === undefined ? undefined : limits[model.id], plan, t) : null
-      return h('span', {
-        style: {
-          display: 'inline-flex', alignItems: 'center', gap: 4,
-          maxWidth: '100%', minWidth: 0, whiteSpace: 'nowrap', verticalAlign: 'baseline',
-        },
-      },
-      // trigger 把角标放在名称前；菜单与选项行放在名称后，与宿主一致。
-      placement === 'trigger' && badge !== null ? badge : null,
-      placement === 'trigger' && badge !== null ? ' ' : null,
-      h('span', {
-        style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' },
-      }, model.name),
-      badge !== null && placement !== 'trigger' ? ' ' : null,
-      badge !== null && placement !== 'trigger' ? badge : null,
-      // 区域受限图标紧跟模型名：它是合规提示，应比额度更靠近名称。
-      // 三个位置都显示——图标只有 12px，不会挤占 trigger 的空间。
-      h('span', { style: { marginLeft: 4, flex: 'none' } }, h(RegionLimitedMark, { traits, t })),
-      quota === null ? null : h('span', {
-        style: { flex: 'none', marginLeft: 4, color: 'var(--dsw-alias-label-tertiary)' },
-      }, quota))
-    }
-
-    /**
      * 三角感叹号图标：只画轮廓与感叹号，颜色由调用方通过 currentColor 决定。
      *
      * 视觉上刻意保持单色细线，与模型名的字重接近，避免在列表里抢注意力。
@@ -401,22 +354,6 @@ window.__ModuleLoader__.load({
         },
       }, warningTriangleIcon())
     }
-
-    /**
-     * 区域受限标记（仅图标，无提示）。
-     *
-     * 会话页的模型行由宿主渲染与定位，插件挂的绝对定位气泡会被宿主容器裁剪，
-     * 因此那里只出图标；确认方式是把模型选到输入框后在 Models 卡片里看说明。
-     * @param props.traits - 该模型的数据属性。
-     * @param props.t - 本地化函数。
-     * @returns 图标节点；区域不受限或属性缺失时返回 null。
-     */
-    function RegionLimitedMark({ traits, t }) {
-      if (traits === undefined || traits.limitedRegions !== true) return null
-      return h(RegionLimitedIcon, { label: t('regionLimited') })
-    }
-
-
 
     /**
      * 区域受限标记（图标 + 自绘悬浮说明），用于 Models 卡片的模型列表。
@@ -871,32 +808,6 @@ window.__ModuleLoader__.load({
       return vendor.charAt(0).toUpperCase() + vendor.slice(1)
     }
 
-    /** 宿主 Tag 四个语调配色的复刻：插件不能 import 宿主 CSS Module。 */
-    const BADGE_TONE_STYLES = {
-      neutral: {
-        background: 'var(--dsw-alias-bg-module-platform)',
-        color: 'var(--dsw-alias-label-secondary)',
-      },
-      info: {
-        background: 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent)',
-        color: 'var(--dsw-alias-state-business-primary)',
-      },
-      success: {
-        background: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent)',
-        color: 'var(--dsw-alias-state-success-primary)',
-      },
-      warning: {
-        background: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent)',
-        color: 'var(--dsw-alias-state-warn-primary)',
-      },
-    }
-    /** 宿主角标胶囊的基础几何：与宿主 Tag 一致，保证非本插件的模型看起来没变。 */
-    const BADGE_STYLE = {
-      display: 'inline-flex', alignItems: 'center', borderRadius: 999,
-      padding: '1px 8px', fontSize: 11, lineHeight: '17px', fontWeight: 500,
-      whiteSpace: 'nowrap', flex: 'none',
-    }
-
     /**
      * 把一个模型的额度渲染成「Go $15 · Plus $60 · Teams $20」。
      *
@@ -916,43 +827,6 @@ window.__ModuleLoader__.load({
             : t('limNone')
         return `${labels[plan] ?? plan} ${amount}`
       }).join(' · ')
-    }
-
-    /**
-     * 把单档额度渲染成「$60/月」，或在缺档时返回 null。
-     *
-     * 与三档版本的降级语义一致：数字显示美元、`null`（免费模型）显示 ∞、
-     * 该档缺失则不渲染，让界面回退为纯模型名。
-     * @param limits - 该模型的额度映射。
-     * @param plan - 当前选中的档位。
-     * @param t - 本地化函数。
-     * @returns 供内联渲染的额度文本；该档没有数据时为 null。
-     */
-    function formatPlanLimit(limits, plan, t) {
-      const value = limits?.[plan]
-      if (value === null) return '∞'
-      if (typeof value === 'number') return `$${value}${t('limMonthly')}`
-      return null
-    }
-
-    /**
-     * 读取会话页模型选择器的档位设置。
-     *
-     * 与展示开关同一来源、同一降级姿态：读不到或值不合法时回到默认档，
-     * 不把配置故障放大成「供应商消失」。
-     * @param ctx - 客户端上下文。
-     * @returns 当前生效的档位。
-     */
-    async function readLimitPlan(ctx) {
-      try {
-        const settings = await ctx.remote.settings.describe()
-        if (!settings.ok) return DEFAULT_LIMIT_PLAN
-        const namespace = settings.value.namespaces.find(item => item.ns === NS)
-        const value = namespace && namespace.value ? namespace.value.limitPlan : undefined
-        return LIMIT_PLANS.includes(value) ? value : DEFAULT_LIMIT_PLAN
-      } catch {
-        return DEFAULT_LIMIT_PLAN
-      }
     }
 
     /**
@@ -997,25 +871,17 @@ window.__ModuleLoader__.load({
 
 
     /**
-     * 额度与档位的共享数据源。
+     * 额度与数据属性的共享数据源。
      *
-     * 两者都是全局展示数据，但模型选择器会给**每个模型行**挂一个标签组件：宿主在
-     * 菜单关闭时卸载整个子树，一次打开会重新挂载全部行。若把状态留在各组件里，
-     * 一次打开就是「每个行各发一次请求 + 首帧无额度」——界面先闪一次默认列表，
-     * 一次读还被放大成几十次读。
-     *
-     * 因此把状态提到模块级：
-     * - **single-flight**：并发读取复用同一个 Promise，菜单反复开合只发一次；
-     * - **订阅**：数据到达后一次通知替代每行各自 setState；
-     * - **无空首帧**：数据已在模块里，重开菜单时首个渲染帧就带额度。
+     * 展示数据来自插件的只读 `/limits` 路由，Models 卡片一挂载就读取，之后由
+     * 目录/凭据事件触发刷新。放在模块级是为了让卡片卸载重挂后仍能立即读到
+     * 上一次成功的数据，且并发读取只发一次请求（single-flight + 订阅）。
      *
      * 读取失败保留上一次成功的数据：额度是纯展示增强，不该被一次抖动清空。
      */
     const limitsStore = (() => {
       /** 额度快照；null 表示从未成功读过。 */
       let quota = null
-      /** 当前档位；null 表示从未成功读过。 */
-      let plan = null
       /** 进行中的读取；并发调用复用它。 */
       let inFlight = null
       const listeners = new Set()
@@ -1034,10 +900,9 @@ window.__ModuleLoader__.load({
         if (inFlight !== null) return inFlight
         inFlight = (async () => {
           try {
-            const [nextQuota, nextPlan] = await Promise.all([queryLimits(), readLimitPlan(ctx)])
+            const nextQuota = await queryLimits()
             // 失败时保留上一次成功的数据，避免额度因为一次网络抖动整块消失。
             if (nextQuota !== null) quota = nextQuota
-            plan = nextPlan
             notify()
           } finally {
             inFlight = null
@@ -1049,9 +914,9 @@ window.__ModuleLoader__.load({
       return {
         /**
          * 读取当前快照。
-         * @returns 额度与档位；`quota` 为 null 表示尚未加载。
+         * @returns 额度与属性；`quota` 为 null 表示尚未加载。
          */
-        get: () => ({ quota, plan }),
+        get: () => ({ quota }),
         /**
          * 订阅数据变化。
          * @param listener - 数据更新时调用。
@@ -1071,18 +936,18 @@ window.__ModuleLoader__.load({
     })()
 
     /**
-     * 模型行标签读取额度与档位的 hook。
+     * 订阅额度与数据属性的 hook。
      *
-     * 直接读模块级 store：数据已在内存时**首个渲染帧**就带额度，不会再闪一次
-     * 默认列表；仅在没有数据时触发一次共享读取。
+     * 直接读模块级 store：数据已在内存时首个渲染帧就带额度；仅在没有数据时
+     * 触发一次共享读取。
      * @param ctx - 客户端上下文。
-     * @returns 当期额度与档位快照。
+     * @returns 当期额度与属性快照。
      */
     function useLimits(ctx) {
       const [snapshot, setSnapshot] = React.useState(limitsStore.get)
       React.useEffect(() => {
         const unsubscribe = limitsStore.subscribe(() => setSnapshot(limitsStore.get()))
-        // 首次挂载（尚无数据）才读；已有数据时直接复用，重开菜单不再请求。
+        // 首次挂载（尚无数据）才读；已有数据时直接复用，重挂载不再请求。
         if (limitsStore.get().quota === null) void limitsStore.refresh(ctx)
         return unsubscribe
       }, [])
@@ -1257,8 +1122,8 @@ window.__ModuleLoader__.load({
       /** 注册仅由本插件持有的 Models 卡片、用量悬浮窗与双语文案。 */
       apply(ctx) {
         ctx.effect(() => ctx.locale.register('opencodeGoLive', copy))
-        // 插件加载即预取一次：额度是只读的宿主快照，不访问上游。这样用户第一次
-        // 打开模型菜单时数据已在内存，不会先渲染一遍默认列表再刷新。
+        // 插件加载即预取一次：额度是只读的宿主快照，不访问上游。这样 Models
+        // 卡片首次挂载时数据已在内存，不会先渲染缺省再闪一次。
         void limitsStore.refresh(ctx)
         // 目录刷新会重建快照并换掉额度，必须跟着拓扑通知重取。
         ctx.effect(() => ctx.remote.$on('llm/adapters-updated', () => { void limitsStore.refresh(ctx) }))
@@ -2011,28 +1876,6 @@ window.__ModuleLoader__.load({
           }, resizeIcon())))
         }
 
-        /**
-         * 会话页模型选择器的额度标签。
-         *
-         * 宿主按会话实例化该插槽，每次渲染都会带上 provider/model/placement；这里只
-         * 订阅设置与额度两个数据源，不持有交互状态。宿主在目录尚未加载、或所选模型
-         * 不在显示目录里时不会调用插槽，因此无需处理空选择。
-         */
-        function LiveModelLabel({ provider, model, placement, resolveText, t }) {
-          // 额度与档位来自模块级 store：一次菜单打开只读一次，且重开时首帧即带数据。
-          const { quota, plan } = useLimits(ctx)
-          return h(ModelLabel, {
-            provider, model, placement, resolveText, t,
-            // 尚未加载时用默认档：此时也没有额度可显示，档位不影响渲染结果。
-            plan: plan === null ? DEFAULT_LIMIT_PLAN : plan,
-            limits: quota === null ? undefined : quota.limits,
-            traits: quota === null ? undefined : quota.traits?.[model.id],
-          })
-        }
-
-        ctx.slots.inject(MODEL_LABEL_SLOT, () => ctx.slots.register({
-          name: MODEL_LABEL_SLOT, locale: 'opencodeGoLive',
-        }, LiveModelLabel))
         ctx.slots.inject('settings.models.footer', () => ctx.slots.register({
           name: 'settings.models.footer', id: ROUTE, locale: 'opencodeGoLive',
         }, LiveProviderCard))
