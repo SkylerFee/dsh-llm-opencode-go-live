@@ -140,6 +140,16 @@ test('刷新退避：默认首重试 1 分钟、上限等于常规间隔', () =>
   assert.equal(config.catalog.refreshRetryMaxMs, config.catalog.refreshIntervalMs)
 })
 
+test('默认刷新超时 30 秒，覆盖目录与额度/属性共享的一次刷新', () => {
+  assert.equal(resolveConfig({ apiKeyEnv: LIVE_ROUTE_REF }).catalog.refreshTimeoutMs, 30_000)
+  // 显式配置生效；0 表示不设超时。
+  assert.equal(resolveConfig({ apiKeyEnv: LIVE_ROUTE_REF, catalog: { refreshTimeoutMs: 0 } }).catalog.refreshTimeoutMs, 0)
+  assert.throws(
+    () => resolveConfig({ apiKeyEnv: LIVE_ROUTE_REF, catalog: { refreshTimeoutMs: -1 } }),
+    /refreshTimeoutMs must be a non-negative safe integer/,
+  )
+})
+
 test('默认每 10 分钟轮询一次目录', () => {
   const config = resolveConfig({ apiKeyEnv: LIVE_ROUTE_REF })
   assert.equal(config.catalog.refreshIntervalMs, 600_000)

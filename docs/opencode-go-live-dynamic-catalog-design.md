@@ -88,9 +88,13 @@ sequenceDiagram
 
 **Concurrency and uninstall**: concurrent refreshes share one request; on uninstall the scheduled job is cancelled and an in-flight refresh is aborted and awaited.
 
+**One refresh = one snapshot**: each refresh fetches the Models.dev catalog and the official allowance endpoint (`limits` and `traits`), converts and sorts, then saves and publishes the whole snapshot at once. The catalog and the allowances/attributes are never stored or published separately: on success they belong to the same new snapshot, and any failure or timeout fails the whole refresh.
+
+**Shared timeout budget**: `catalog.refreshTimeoutMs` (default 30 seconds, `0` disables it) covers the **entire refresh** — the catalog fetch and the allowance/attribute fetch share the same `AbortSignal`. When the budget runs out both requests are aborted and the whole refresh fails, so there is never a half snapshot where the catalog is new but the allowances are missing or stale.
+
 **Publishing is atomic**: once a conversion has completed and been saved successfully, the runtime replaces the whole snapshot at once and then tells DSH to update the model list. Later model lookups and new requests use the new catalog; calls already prepared keep the model data from when they were prepared.
 
-**Failure keeps the old snapshot**: a failed source fetch, conversion, or save retains the previous catalog.
+**Failure keeps the old snapshot**: a failed source fetch, conversion, or save retains the previous catalog. An allowance-endpoint failure, non-2xx response, malformed body, or timeout fails the refresh the same way: the previous snapshot (with its `limits` and `traits`) is kept intact, and neither the model list nor the allowances/attributes are updated partially.
 
 **The two empty cases**: a legitimately empty catalog clears the models; but if the source has entries and all of them are rejected for reasons other than deprecation, the old snapshot is retained — that is more likely a source fault than a genuinely empty catalog.
 
@@ -146,7 +150,7 @@ The same endpoint's `go` object also carries three boolean attributes, documente
 
 The model list shows each model's monthly allowance for all three official tiers (Go, Go Plus, Go Teams) side by side. The data comes from `go.monthly_usage` in `GET https://opencode.ai/inference/go/v1/models` — the same endpoint the official Limits table uses, and it needs no authentication. The figure is an equivalent allowance (how much API usage the model's monthly quota is worth), not an account balance, so the UI always renders it as `$n/mo` rather than a bare number.
 
-Allowances are a display-only enhancement, fully decoupled from model availability: if the fetch fails, a field is renamed, or the endpoint disappears, the refresh still publishes the catalog, the snapshot carries no `limits`, and the row shows a dash. `null` means the tier is unmetered (free models) and renders as `∞`; a missing tier also renders as a dash. Allowances update with the catalog refresh and never trigger a request of their own.
+Allowances and data attributes are not side-channel data independent of the catalog: they belong to the same snapshot as the models, are fetched, validated, and published together in the same refresh, and share one timeout budget (see "Catalog lifecycle" above). A failed allowance fetch, a field rename that makes the response unparsable, a non-2xx response, or a timeout fails the whole refresh and keeps the previous complete snapshot, so the model list and the allowances/attributes are never updated partially. Snapshots saved before `limits`/`traits` existed still load because those fields stay optional. `null` means the tier is unmetered (free models) and renders as `∞`; a missing tier also renders as a dash. Allowances never trigger a request of their own.
 
 **The session selector shows one tier through the official `badge`**: at `listModels` time the adapter attaches a `badge` for the chosen tier (the plugin's `limitPlan` config: `go` / `go-plus` / `go-teams`, default `go`, read/written by the Models card's select), such as `{ en: '$60/mo', zh: '$60/月' }` with `tone: 'neutral'`. The host's `ModelSelect` renders it with its native `Tag` in the trigger (before the name) and in menu/option rows (after the name). Changing the tier triggers the host's `settings/document-updated`, which refreshes the catalog, so the next `listModels` already returns the new tier's badge without a restart. A free model shows `∞`; a tier with no data gets no `badge` at all (falling back to the bare model name). The `warning` badge of a restricted model takes precedence over the allowance.
 

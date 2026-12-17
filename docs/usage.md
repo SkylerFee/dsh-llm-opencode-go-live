@@ -309,7 +309,7 @@ llm-opencode-go-live:
     cachePath: /absolute/path/to/opencode-go-live.json
     refreshOnStart: true
     refreshIntervalMs: 600000
-    refreshTimeoutMs: 10000
+    refreshTimeoutMs: 30000
     refreshRetryMinMs: 60000
     refreshRetryMaxMs: 600000
   showBalanceOverlay: true
@@ -335,7 +335,7 @@ llm-opencode-go-live:
 | --- | --- | --- |
 | `catalog.refreshOnStart` | `true` | Refresh the catalog from Models.dev at startup. |
 | `catalog.refreshIntervalMs` | `600000` (10 minutes) | Interval for later refreshes in milliseconds; `0` disables scheduled refreshes. Lowering it raises the request rate against Models.dev proportionally. |
-| `catalog.refreshTimeoutMs` | `10000` | Timeout for a single catalog request in milliseconds; `0` disables the timeout. |
+| `catalog.refreshTimeoutMs` | `30000` | Shared timeout budget for one catalog refresh, in milliseconds; the catalog fetch and the allowance/attribute fetch share it, and when it runs out the whole refresh fails and the previous snapshot is kept. `0` disables the timeout. |
 | `catalog.refreshRetryMinMs` | `60000` | Wait before retrying after a failed refresh, in milliseconds; each consecutive failure doubles it. `0` retries immediately. |
 | `catalog.refreshRetryMaxMs` | `refreshIntervalMs` | Upper bound for that backoff, in milliseconds; defaults to the regular interval so a failure is never retried less often than the schedule. |
 
@@ -347,7 +347,7 @@ llm-opencode-go-live:
 | `limitPlan` | `go` | Which allowance tier the session model selector shows: one of `go`, `go-plus`, `go-teams`. The Models card select reads and writes it. The host runtime reads it too: both `quota-*` ordering and the allowance in the model's official `badge` follow this tier. An unknown tier fails config resolution instead of silently falling back. |
 | `sort` | `name-asc` | Model list order: `name-asc`, `name-desc`, `quota-asc`, or `quota-desc`. The Models card select reads and writes it; ordering is applied to the snapshot during a catalog refresh, so it reaches the session selector, the Models card, and the `/model` popup alike. An unknown value fails config resolution. |
 
-The catalog fields belong to plugin config; the plugin's Models card edits the API key, toggles the usage overlay, picks the allowance tier and the order, and can refresh the model catalog on demand. A refresh first tries to restore the snapshot; a failed refresh retains the most recent successful catalog. The API key is never written to the catalog snapshot.
+The catalog fields belong to plugin config; the plugin's Models card edits the API key, toggles the usage overlay, picks the allowance tier and the order, and can refresh the model catalog on demand. A refresh first tries to restore the snapshot; a failed refresh (including a failed allowance/attribute fetch or the shared timeout budget running out) retains the most recent successful snapshot as a whole, models and allowances together. The API key is never written to the catalog snapshot.
 
 ## Troubleshooting
 
