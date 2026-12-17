@@ -81,7 +81,10 @@ interface ContextWithConnection extends Context {
 interface RuntimeOptions {
   config: ResolvedConfig
   source: ModelsSource
-  /** 额度来源；省略或解析失败时快照不带额度，界面少一列而模型照常可用。 */
+  /**
+   * 套餐额度与数据属性来源；省略时快照不带这两个字段。
+   * 配置了就与目录同一轮刷新：抓取失败或超时会让整次刷新失败并保留上一份快照。
+   */
   limits?: LimitsSource
   store: CatalogStore
   logger: Pick<Context['logger'], 'info' | 'warn' | 'error'>
@@ -209,30 +212,23 @@ export class OpenCodeGoLiveRuntime {
   }
 
   /**
-   * 抓取套餐额度；任何失败都只记警告并返回 undefined。
+   * 抓取套餐额度与数据属性。
    *
-   * 额度是纯展示增强，不能影响模型目录：端点改版、字段消失或网络故障时，
-   * 刷新照常发布模型，只是界面上少一列。这也保证了「模型可用」不依赖一个
-   * 未文档化的第三方端点。
+   * 两者与模型目录属于同一份快照：目录、额度和属性必须同一轮一起成功，
+   * 任一来源失败或超时就抛出，让整次刷新失败并保留上一份完整快照。
+   * 不吞错是为了避免出现「模型是新的、额度还是旧的/没有」的半更新快照。
    * @param signal - 与目录抓取共享的超时信号。
-   * @returns 模型 id 到额度的映射；失败或未配置来源时为 undefined。
+   * @returns 模型 id 到额度与属性的映射；未配置额度来源时为 undefined。
    */
-  private async fetchLimitsSafely(signal: AbortSignal): Promise<LimitsSnapshot | undefined> {
+  private async fetchLimits(signal: AbortSignal): Promise<LimitsSnapshot | undefined> {
     if (this.options.limits === undefined) return undefined
-    try {
-      const snapshot = await this.options.limits.fetchLimits(signal)
-      // 额度与属性都为空时按"没有展示数据"处理，快照不带这两个字段。
-      return Object.keys(snapshot.limits).length === 0 && Object.keys(snapshot.traits).length === 0
-        ? undefined
-        : snapshot
-    } catch (error) {
-      if (!this.disposed) {
-        this.options.logger.warn(
-          `llm-opencode-go-live: plan limits unavailable; models stay usable without them (${String(error)})`,
-        )
-      }
-      return undefined
+    const snapshot = await this.options.limits.fetchLimits(signal)
+    // 额度与属性都为空说明响应结构不被识别（例如字段改名或端点改版），不是
+    // 「这次没有展示数据」：按失败处理，保留上一份完整快照，避免把额度清空。
+    if (Object.keys(snapshot.limits).length === 0 && Object.keys(snapshot.traits).length === 0) {
+      throw new Error('llm-opencode-go-live: limits endpoint returned no usable allowances or traits')
     }
+    return snapshot
   }
 
   /**
@@ -292,7 +288,7 @@ export class OpenCodeGoLiveRuntime {
     try {
       const source = await this.options.source.fetchProvider(controller.signal)
       if (this.disposed) return undefined
-      const display = await this.fetchLimitsSafely(controller.signal)
+      const display = await this.fetchLimits(controller.signal)
       if (this.disposed) return undefined
       const result = transformProvider(source)
       if (result.models.length === 0 && result.diagnostics.some(item => item.code !== 'DEPRECATED_MODEL')) {

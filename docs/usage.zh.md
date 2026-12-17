@@ -313,7 +313,7 @@ llm-opencode-go-live:
     cachePath: /absolute/path/to/opencode-go-live.json
     refreshOnStart: true
     refreshIntervalMs: 600000
-    refreshTimeoutMs: 10000
+    refreshTimeoutMs: 30000
     refreshRetryMinMs: 60000
     refreshRetryMaxMs: 600000
   showBalanceOverlay: true
@@ -339,7 +339,7 @@ llm-opencode-go-live:
 | --- | --- | --- |
 | `catalog.refreshOnStart` | `true` | 启动时从 Models.dev 刷新目录。 |
 | `catalog.refreshIntervalMs` | `600000`（10 分钟） | 后续刷新间隔，单位毫秒；`0` 禁用定时刷新。调低它会按比例增加对 Models.dev 的请求量。 |
-| `catalog.refreshTimeoutMs` | `10000` | 单次目录请求超时，单位毫秒；`0` 禁用超时。 |
+| `catalog.refreshTimeoutMs` | `30000` | 整次目录刷新的共享超时预算，单位毫秒；目录与额度/属性抓取共用这一份预算，耗尽时整次刷新失败并保留上一份快照。`0` 禁用超时。 |
 | `catalog.refreshRetryMinMs` | `60000` | 刷新失败后首次重试的等待，单位毫秒；每次连续失败翻倍。`0` 表示立即重试。 |
 | `catalog.refreshRetryMaxMs` | `refreshIntervalMs` | 该退避的等待上限，单位毫秒；默认等于常规间隔，避免失败后反而比定时刷新更少尝试。 |
 
@@ -351,7 +351,7 @@ llm-opencode-go-live:
 | `limitPlan` | `go` | 会话页模型选择器显示哪一档额度，取值只能是 `go`、`go-plus`、`go-teams`；由 Models 卡片内的选择框读写。Host 运行时也读取它：`quota-*` 排序与模型官方 `badge` 的额度都以这一档为准。未知档位会让配置解析失败而不是静默回退。 |
 | `sort` | `name-asc` | 模型列表排序：`name-asc`／`name-desc`／`quota-asc`／`quota-desc`；由 Models 卡片内的选择框读写，排序在目录刷新时作用于快照，因此对会话页选择器、Models 卡片与 `/model` 弹窗同时生效。未知取值会让配置解析失败。 |
 
-目录字段由插件配置管理，插件的 Models 卡片编辑 API Key、切换用量悬浮窗开关、选择额度档位与排序方式，并可主动刷新模型目录。刷新开始前会尝试恢复快照；刷新失败保留最近一次成功目录。API Key 不会写入目录快照。
+目录字段由插件配置管理，插件的 Models 卡片编辑 API Key、切换用量悬浮窗开关、选择额度档位与排序方式，并可主动刷新模型目录。刷新开始前会尝试恢复快照；刷新失败（包括额度/属性抓取失败或共享超时预算耗尽）整次保留最近一次成功快照，模型与额度同进同退。API Key 不会写入目录快照。
 
 ## 排查
 

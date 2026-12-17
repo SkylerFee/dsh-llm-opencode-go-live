@@ -69,7 +69,10 @@ export interface CatalogConfig {
   refreshOnStart?: boolean
   /** 连续刷新间隔；零表示仅启动和显式刷新。 */
   refreshIntervalMs?: number
-  /** 单次来源访问超时。 */
+  /**
+   * 整次目录刷新的超时预算；目录抓取与套餐额度/数据属性抓取共享这一份预算。
+   * 预算耗尽时整次刷新失败并保留上一份完整快照。零表示不设超时。
+   */
   refreshTimeoutMs?: number
   /**
    * 刷新失败后首次重试的等待时间；成功一次后回到 `refreshIntervalMs`。
@@ -105,7 +108,7 @@ export interface ResolvedConfig {
 const DEFAULTS: ResolvedConfig['catalog'] = {
   refreshOnStart: true,
   refreshIntervalMs: 600_000,
-  refreshTimeoutMs: 10_000,
+  refreshTimeoutMs: 30_000,
   refreshRetryMinMs: 60_000,
   refreshRetryMaxMs: 600_000,
 }

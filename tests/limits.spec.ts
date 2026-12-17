@@ -72,7 +72,7 @@ test('三档顺序固定，便于界面稳定展示', () => {
   assert.deepEqual([...LIMIT_PLANS], ['go', 'go-plus', 'go-teams'])
 })
 
-test('来源客户端解析成功，非 2xx 抛出（由运行时降级）', async () => {
+test('来源客户端解析成功，非 2xx 抛出（由刷新流程判失败）', async () => {
   const ok = createLimitsSource({
     fetch: (async () => new Response(JSON.stringify({
       object: 'list',
@@ -102,24 +102,165 @@ test('默认端点指向官方 inference 明细表', async () => {
   assert.equal(seen, 'https://opencode.ai/inference/go/v1/models')
 })
 
-test('额度端点失败时目录照常发布，快照不带额度', async () => {
+test('额度端点失败时整次刷新失败，并保留上一份完整快照', async () => {
+  const { OpenCodeGoLiveRuntime } = await import('../src/index.js')
+  const { resolveConfig } = await import('../src/config.js')
+  const { MemoryCatalogStore } = await import('../src/store.js')
+  const { transformProvider } = await import('../src/transform.js')
+
+  const previous = {
+    version: 1 as const,
+    checkedAt: new Date(0).toISOString(),
+    models: transformProvider({ models: { keep: { tool_call: true, limit: { context: 1_000, output: 100 } } } }).models,
+    diagnostics: [],
+    limits: { keep: { go: 15, 'go-plus': 60, 'go-teams': 20 } },
+    traits: { keep: { limitedRegions: true } },
+  }
+  const store = new MemoryCatalogStore()
+  await store.save(previous)
+  const warnings: string[] = []
+  const runtime = new OpenCodeGoLiveRuntime({
+    config: resolveConfig({ apiKeyEnv: 'K', catalog: { refreshOnStart: false, refreshIntervalMs: 0 } }),
+    // 目录这一轮有新模型，但额度端点整个挂掉：两者必须一起成功或一起失败。
+    source: { fetchProvider: async () => ({ models: {
+      keep: { tool_call: true, limit: { context: 1_000, output: 100 } },
+      added: { tool_call: true, limit: { context: 2_000, output: 200 } },
+    } }) },
+    limits: { fetchLimits: async () => { throw new Error('limits endpoint down') } },
+    store,
+    logger: { info: () => undefined, warn: (message: string) => { warnings.push(message) }, error: () => undefined },
+  })
+  try {
+    await runtime.start()
+    const snapshot = await runtime.refresh()
+    assert.equal(snapshot, undefined, '额度失败必须让整次刷新失败')
+    // 旧模型、旧额度、旧属性一起原样保留，不出现「模型更新了、额度没有了」的半份快照。
+    assert.deepEqual(runtime.getSnapshot(), previous)
+    assert.deepEqual(await store.load(), previous)
+    assert.ok(warnings.some(line => line.includes('refresh failed')), '失败必须写入警告日志')
+    assert.equal(warnings.some(line => line.includes('plan limits unavailable')), false, '不再有只吞额度错误的日志')
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('目录与额度共享同一个超时预算：预算耗尽时整次刷新失败不留半份快照', async () => {
+  const { OpenCodeGoLiveRuntime } = await import('../src/index.js')
+  const { resolveConfig } = await import('../src/config.js')
+  const { MemoryCatalogStore } = await import('../src/store.js')
+  const { transformProvider } = await import('../src/transform.js')
+
+  const previous = {
+    version: 1 as const,
+    checkedAt: new Date(0).toISOString(),
+    models: transformProvider({ models: { keep: { tool_call: true, limit: { context: 1_000, output: 100 } } } }).models,
+    diagnostics: [],
+    limits: { keep: { go: 15, 'go-plus': 60, 'go-teams': 20 } },
+    traits: { keep: { limitedRegions: true } },
+  }
+  // 可中止的延迟替身，模拟 fetch 对 AbortSignal 的响应。
+  const wait = (ms: number, signal: AbortSignal): Promise<void> => new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms)
+    signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason) }, { once: true })
+  })
+
+  const store = new MemoryCatalogStore()
+  await store.save(previous)
+  const warnings: string[] = []
+  const runtime = new OpenCodeGoLiveRuntime({
+    config: resolveConfig({ apiKeyEnv: 'K', catalog: {
+      refreshOnStart: false, refreshIntervalMs: 0, refreshTimeoutMs: 200,
+    } }),
+    source: { fetchProvider: async signal => {
+      await wait(150, signal)
+      return { models: { keep: { tool_call: true, limit: { context: 1_000, output: 100 } } } }
+    } },
+    limits: { fetchLimits: async signal => {
+      await wait(100, signal)
+      return { limits: { keep: { go: 99 } }, traits: {} }
+    } },
+    store,
+    logger: { info: () => undefined, warn: (message: string) => { warnings.push(message) }, error: () => undefined },
+  })
+  try {
+    await runtime.start()
+    // 目录 150ms 成功，但额度还要 100ms：合计 250ms 超出共享的 200ms 预算，额度被同一信号中止。
+    const snapshot = await runtime.refresh()
+    assert.equal(snapshot, undefined, '共享预算耗尽时整次刷新失败')
+    assert.deepEqual(runtime.getSnapshot(), previous, '旧快照（含额度与属性）必须整体保留')
+    assert.deepEqual(await store.load(), previous, '存储中也不得写入半份快照')
+    assert.ok(warnings.some(line => line.includes('refresh failed')), '失败必须写入警告日志')
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('额度响应没有可识别数据时整次刷新失败，并保留上一份完整快照', async () => {
+  const { OpenCodeGoLiveRuntime } = await import('../src/index.js')
+  const { resolveConfig } = await import('../src/config.js')
+  const { MemoryCatalogStore } = await import('../src/store.js')
+  const { transformProvider } = await import('../src/transform.js')
+
+  const previous = {
+    version: 1 as const,
+    checkedAt: new Date(0).toISOString(),
+    models: transformProvider({ models: { keep: { tool_call: true, limit: { context: 1_000, output: 100 } } } }).models,
+    diagnostics: [],
+    limits: { keep: { go: 15 } },
+    traits: { keep: { limitedRegions: true } },
+  }
+  const store = new MemoryCatalogStore()
+  await store.save(previous)
+  const runtime = new OpenCodeGoLiveRuntime({
+    config: resolveConfig({ apiKeyEnv: 'K', catalog: { refreshOnStart: false, refreshIntervalMs: 0 } }),
+    source: { fetchProvider: async () => ({ models: {
+      keep: { tool_call: true, limit: { context: 1_000, output: 100 } },
+      added: { tool_call: true, limit: { context: 2_000, output: 200 } },
+    } }) },
+    // 字段改名或端点改版时的典型结果：HTTP 200 但解析不出任何额度/属性。
+    limits: { fetchLimits: async () => ({ limits: {}, traits: {} }) },
+    store,
+    logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+  })
+  try {
+    await runtime.start()
+    assert.equal(await runtime.refresh(), undefined, '空额度结果按失败处理')
+    assert.deepEqual(runtime.getSnapshot(), previous)
+    assert.deepEqual(await store.load(), previous)
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('共享预算内目录与额度一起成功并一并发布', async () => {
   const { OpenCodeGoLiveRuntime } = await import('../src/index.js')
   const { resolveConfig } = await import('../src/config.js')
   const { MemoryCatalogStore } = await import('../src/store.js')
 
+  const wait = (ms: number, signal: AbortSignal): Promise<void> => new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms)
+    signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason) }, { once: true })
+  })
   const runtime = new OpenCodeGoLiveRuntime({
-    config: resolveConfig({ apiKeyEnv: 'K', catalog: { refreshOnStart: false, refreshIntervalMs: 0 } }),
-    source: { fetchProvider: async () => ({ models: { keep: { tool_call: true, limit: { context: 1_000, output: 100 } } } }) },
-    // 额度端点整个挂掉
-    limits: { fetchLimits: async () => { throw new Error('limits endpoint down') } },
+    config: resolveConfig({ apiKeyEnv: 'K', catalog: {
+      refreshOnStart: false, refreshIntervalMs: 0, refreshTimeoutMs: 500,
+    } }),
+    source: { fetchProvider: async signal => {
+      await wait(20, signal)
+      return { models: { keep: { tool_call: true, limit: { context: 1_000, output: 100 } } } }
+    } },
+    limits: { fetchLimits: async signal => {
+      await wait(20, signal)
+      return { limits: { keep: { go: 15 } }, traits: { keep: { limitedRegions: true } } }
+    } },
     store: new MemoryCatalogStore(),
     logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
   })
   try {
     const snapshot = await runtime.refresh()
-    assert.ok(snapshot !== undefined, '额度失败不应阻止目录刷新')
-    assert.deepEqual(snapshot!.models.map(model => model.id), ['keep'])
-    assert.equal(snapshot!.limits, undefined, '额度失败时快照不带额度，界面显示横杠')
+    assert.ok(snapshot !== undefined, '预算内必须成功')
+    assert.deepEqual(snapshot?.limits, { keep: { go: 15 } })
+    assert.deepEqual(snapshot?.traits, { keep: { limitedRegions: true } })
   } finally {
     await runtime.dispose()
   }

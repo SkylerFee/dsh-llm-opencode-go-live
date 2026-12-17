@@ -97,7 +97,7 @@ dsh plugin --profile web add @skylerfee/dsh-llm-opencode-go-live
 - [用量悬浮窗设计](docs/opencode-go-live-balance-overlay-design.zh.md)：数据源契约、宿主余额路由、展示开关与测试计划。
 - [开发与发布流程](docs/development-and-release.zh.md)：新功能与 Bug 修复的 PR、验证、版本标签和 GitHub 预发布。
 
-插件需要 DSH 的 `llm` 与 `credentials` 服务；Web 设置页还使用 `settings` 服务，用量悬浮窗另需浏览器载体 `connection`（缺失时插件照常运行，仅不注册余额路由）。刷新失败会保留上次成功目录，首次无目录时供应商可见但没有 live 模型；模型调用缺少凭据时返回 `MISSING_CREDENTIAL`。目录可见不代表 API 调用已获上游授权。
+插件需要 DSH 的 `llm` 与 `credentials` 服务；Web 设置页还使用 `settings` 服务，用量悬浮窗另需浏览器载体 `connection`（缺失时插件照常运行，仅不注册余额路由）。刷新失败（包括目录、额度/属性抓取失败或共享超时预算耗尽）会整次回退、保留上次成功目录与额度，不会只更新一半；首次无目录时供应商可见但没有 live 模型；模型调用缺少凭据时返回 `MISSING_CREDENTIAL`。目录可见不代表 API 调用已获上游授权。
 
 图片输入（`read_image` 工具结果或粘贴的截图）通过宿主的 durable 附件服务解析，与内置路由行为一致；未挂载附件服务时，携带图片的请求以 `UNSUPPORTED_CONTENT` 失败而不是静默丢弃。文件附件从不以原始字节发给任何 provider：请求组装层在所有路由上把文件块投影为确定性句柄文本。声明的输入模态跟随远端目录的 `modalities.input`（text 与 image），未声明图片输入的模型收到纯文本图片占位。
 
