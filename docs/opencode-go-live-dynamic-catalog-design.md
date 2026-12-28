@@ -233,7 +233,7 @@ sequenceDiagram
 
 **Session identity**: all three supported request protocols set `x-opencode-session` from the DSH session id so the upstream can recognize the same conversation.
 
-**Credentials also gate visibility**: on the current host line (`@deepseek-ai/dsh-llm-pi-ai@0.3.0-rc.1`) `PiAiAdapter.listModels` resolves the API key first and returns an empty list when that fails with `MISSING_CREDENTIAL`. A route whose credential is not configured therefore still registers and appears in `ctx.llm.listProviders()` but declares no models; the host's built-in routes share that adapter and behave identically.
+**Credentials also gate visibility**: on the current host line (`@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.1`) `PiAiAdapter.listModels` resolves the API key first and returns an empty list when that fails with `MISSING_CREDENTIAL`. A route whose credential is not configured therefore still registers and appears in `ctx.llm.listProviders()` but declares no models; the host's built-in routes share that adapter and behave identically.
 
 **No re-registration needed**: the check runs on every call, so saving the key makes the models visible again without re-registering the route or publishing another topology notification.
 

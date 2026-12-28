@@ -12,7 +12,7 @@ This guide targets a DeepSeek Harness installation whose Web profile already sta
 
 | Package | Range |
 | --- | --- |
-| `@deepseek-ai/cordis` | `~4.0.4 \|\| ~4.0.5-alpha.1 \|\| ~4.1.0 \|\| ~4.2.0-alpha.1` (keeps its upper bound) |
+| `@deepseek-ai/cordis` | `~4.0.4 \|\| ~4.0.5-alpha.1 \|\| ~4.1.0 \|\| ~4.2.0-alpha.1 \|\| ~4.3.0` (keeps its upper bound) |
 | `@deepseek-ai/dsh-credentials` | `>=0.1.7-rc.1` |
 | `@deepseek-ai/dsh-llm` | `>=0.1.7-rc.1` |
 | `@deepseek-ai/dsh-llm-pi-ai` | `>=0.1.7-rc.1` |
@@ -20,7 +20,7 @@ This guide targets a DeepSeek Harness installation whose Web profile already sta
 
 The host checks peers with `includePrerelease: true`. The four harness peers have no upper bound, so passing the version check does not guarantee API compatibility; Cordis keeps upper bounds because a major bump there is a protocol change, and its range names each line hosts shipped (`~4.2.0` alone would reject the `4.2.0-alpha.x` builds of dsh 0.2.3-alpha.2 through alpha.4).
 
-**pi-ai**: the host must also provide `@earendil-works/pi-ai` `^0.87.1 || ^1.0.0`. DSH resolves this peer to the host's pi-ai at runtime, including linked source installs, and the range covers both the 0.87.1 line and the 1.x builds hosts ship (1.0.2, 1.1.0, 1.9.0). The plugin's pi-ai `1.9.0` development dependency supplies its standalone build and tests and keeps its policy table in step with the current host line.
+**pi-ai**: the host must also provide `@earendil-works/pi-ai` `^0.87.1 || ^1.0.0`. DSH resolves this peer to the host's pi-ai at runtime, including linked source installs, and the range covers both the 0.87.1 line and the 1.x builds hosts ship (1.0.2, 1.1.0, 1.9.0, 1.11.0). The plugin's pi-ai `1.11.0` development dependency supplies its standalone build and tests and keeps its policy table in step with the current host line.
 
 **Host API migration**: the plugin probes for each moved capability rather than branching on a version number.
 
