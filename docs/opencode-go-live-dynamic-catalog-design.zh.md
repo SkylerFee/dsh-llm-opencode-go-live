@@ -231,7 +231,7 @@ sequenceDiagram
 
 **会话标识**：三个受支持的请求协议均从 DSH 会话 ID 设置 `x-opencode-session`，供上游识别同一对话。
 
-**凭据也决定可见性**：在宿主线（`@deepseek-ai/dsh-llm-pi-ai@0.3.0-rc.1`）上，`PiAiAdapter.listModels` 会先解析 API Key，解析失败（`MISSING_CREDENTIAL`）时返回空列表。因此凭据未配置的路由仍会注册并出现在 `ctx.llm.listProviders()`，但不声明任何模型；宿主内置路由共用同一适配器，行为一致。
+**凭据也决定可见性**：在宿主线（`@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.1`）上，`PiAiAdapter.listModels` 会先解析 API Key，解析失败（`MISSING_CREDENTIAL`）时返回空列表。因此凭据未配置的路由仍会注册并出现在 `ctx.llm.listProviders()`，但不声明任何模型；宿主内置路由共用同一适配器，行为一致。
 
 **无需重新注册**：该检查在每次调用时执行，因此保存密钥后模型重新可见，无需重新注册路由，也不会再发布一次拓扑通知。
 
