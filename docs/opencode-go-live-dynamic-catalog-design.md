@@ -245,6 +245,8 @@ sequenceDiagram
 
 **Input modalities**: come from the remote catalog's `modalities.input` intersected with `text` and `image`; a model that declares no image input receives text-only image placeholders.
 
+**Output-cap recovery**: when the host replays historical assistant messages it zeroes their recorded usage, so pi-ai can only estimate the context by character counts. On a long conversation the real input may still fit the window while the estimate crosses the clamp threshold, and `clampMaxTokensToContext` squeezes `max_tokens` down to an unusable value: replies end after one token with `max-tokens`, and compaction summaries fail with `summarization truncated at the token cap`. The plugin's dynamic provider checks the clamp result before forwarding `streamSimple`; when it is below `min(caller cap, 32768)` (except when the caller itself declared a cap under 1024), it derives a per-request model copy with a larger `contextWindow`, passes the recovered output cap to `streamSimple`, and logs a `pi-ai clamped max_tokens` warning. Registered model metadata, catalog snapshots, and compaction thresholds stay unchanged; with a healthy context the request forwards untouched and no extra field is added.
+
 ## Failures and boundaries
 
 | Situation | Behavior |

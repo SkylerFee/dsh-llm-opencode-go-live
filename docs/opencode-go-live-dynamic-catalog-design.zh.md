@@ -243,6 +243,8 @@ sequenceDiagram
 
 **输入模态**：取远端目录 `modalities.input` 与 `text`、`image` 的交集；未声明图片输入的模型收到纯文本图片占位。
 
+**输出上限兜底**：宿主回放历史 assistant 消息时会把审计记录的 usage 置零，pi-ai 只能按字符估算上下文。长会话的真实输入可能尚未占满窗口，估算却已越过 clamp 阈值，`clampMaxTokensToContext` 会把 `max_tokens` 压到不可用值，导致回复立刻以 `max-tokens` 结束，压缩摘要也报 `summarization truncated at the token cap`。插件的动态 Provider 在 `streamSimple` 转发前检测本次夹紧结果：当它低于 `min(调用方上限, 32768)`（调用方声明低于 1024 的小上限除外）时，为本次请求派生一个带更大 `contextWindow` 的临时模型副本，并把恢复后的输出上限传给 `streamSimple`，同时写一条 `pi-ai clamped max_tokens` warn 日志。注册给宿主的模型元数据、目录快照与压缩阈值都不变；正常上下文下请求原样转发，不产生额外字段。
+
 ## 故障与边界
 
 | 情况 | 行为 |
