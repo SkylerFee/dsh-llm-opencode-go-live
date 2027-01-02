@@ -603,6 +603,8 @@ export function apply(
           readLimitPlan(config),
         )
       },
+      // 输出上限兜底触发或失败时由 provider 写 warn 日志，便于在宿主日志中定位。
+      ctx.logger,
     ),
   )
   // 余额路由与主动刷新路由都是可选能力：纯 CLI composition 不挂载 connection，此时不注册也不报错。
